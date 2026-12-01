@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
+import { useDialogSound } from './siteSounds'
 
 export default function BlueScreen({ message, explanation, code, onContinue }: {
   message: string
@@ -8,6 +9,7 @@ export default function BlueScreen({ message, explanation, code, onContinue }: {
 }) {
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
+  useDialogSound('critical')
 
   useEffect(() => {
     const element = dialog.current

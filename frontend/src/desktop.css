@@ -822,16 +822,71 @@ a { color: #642989; }
   .app-window:has(.xp-progress) .window-maximize { display: none; }
 }
 
-.taskbar > .taskbar-clock {
-  cursor: default;
-  display: grid;
+.taskbar-tray {
+  display: flex;
+  align-items: center;
   align-self: stretch;
-  place-items: center;
-  min-width: 72px;
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline-start: 4px;
   border-inline-start: 1px solid #794590;
   background: linear-gradient(#ac7bc4, #c8a2db);
   box-shadow: inset 1px 1px 3px #74428766;
 }
+.taskbar-tray > .taskbar-clock {
+  cursor: default;
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  min-width: 68px;
+  margin-inline-start: 0;
+  padding-inline: 8px;
+}
+.sound-button, .phone-status .sound-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+.sound-button:hover, .sound-button[aria-expanded="true"] { background: #fae5ff57; }
+.phone-status .sound-button { width: 44px; height: 44px; }
+.sound-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #8e7395;
+  background: var(--manila-gloss);
+  color: #381553;
+  box-shadow: 2px 3px 6px #43224766;
+  font-size: .78rem;
+  text-shadow: none;
+}
+.sound-volume {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.sound-volume input {
+  height: 84px;
+  margin: 0;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  accent-color: #935c9f;
+}
+.sound-mute {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 8px;
+}
+.sound-mute input { margin: 0; accent-color: #935c9f; }
 
 .task-pane { overflow: auto; }
 .task-pane-section + .task-pane-section { margin-top: 10px; }
@@ -1468,8 +1523,7 @@ a { color: #642989; }
   padding: 0;
   overflow: hidden;
 }
-.explorer-filmstrip-preview,
-.picture-viewer {
+.explorer-filmstrip-preview {
   display: grid;
   place-items: center;
   position: relative;
@@ -1478,15 +1532,118 @@ a { color: #642989; }
   overflow: hidden;
   background: #f7eef8;
 }
-.picture-viewer { height: 100%; }
-.explorer-filmstrip-preview img,
-.picture-viewer img {
+.explorer-filmstrip-preview img {
   position: absolute;
   inset: 0;
   margin: auto;
   max-width: calc(100% - 16px);
   max-height: calc(100% - 16px);
   border: 1px solid #785b75;
+}
+.picture-viewer {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  height: 100%;
+  background: #f7eef8;
+}
+.picture-viewer-viewport { overflow: auto; }
+.picture-viewer-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-width: 100%;
+  min-height: 100%;
+}
+.picture-viewer-stage > img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border: 1px solid #785b75;
+}
+.picture-viewer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+}
+.picture-viewer-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.picture-viewer-controls + .picture-viewer-controls {
+  padding-inline-start: 3px;
+  border-inline-start: 1px solid #c9bdc7;
+}
+.picture-viewer-controls button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+}
+.picture-viewer-controls button:not(:disabled, [aria-pressed="true"]):is(:hover, :focus-visible) {
+  border-color: #b28ab6;
+  background: var(--manila-gloss);
+}
+.picture-slideshow-toolbar button[aria-pressed="true"] {
+  border-color: #c4a0c7;
+  background: #ecdced;
+}
+.picture-viewer-controls button:disabled > img,
+.picture-viewer-toolbar button[aria-pressed="true"] > img { filter: grayscale(1); opacity: .55; }
+.picture-viewer-controls [data-tooltip]::after {
+  inset-block: auto calc(100% + 4px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+}
+.picture-slideshow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+}
+.picture-slideshow[open] { display: grid; place-items: center; }
+.picture-slideshow-photo {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.picture-slideshow-photo img {
+  display: block;
+  max-width: 100vw;
+  max-height: 100dvh;
+}
+.picture-slideshow-toolbar {
+  position: absolute;
+  inset: 0 0 auto auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 2px;
+  background: #f7eef8;
+}
+.picture-slideshow-toolbar .picture-viewer-controls button { height: 20px; }
+.picture-slideshow-toolbar [data-tooltip]::after {
+  inset-block: calc(100% + 4px) auto;
+  inset-inline: auto 0;
+  transform: none;
 }
 .xp-file-explorer .explorer-items[data-view="Filmstrip"] {
   --filmstrip-thumbnail-size: clamp(32px, 50cqh - 34px, 88px);

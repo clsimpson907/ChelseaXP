@@ -1,6 +1,7 @@
 import type { VirtualFileSystem } from './virtualFileSystem'
 import { favoriteShortcutId } from './recycleFolders'
 import { useNavigation } from './useNavigation'
+import { useSoundControls } from './siteSounds'
 import { dropItem, type dragItem } from './explorerDrag'
 import type { DeletedFolder, ExplorerFavorites, SessionFile } from './recycleFolders'
 import ExplorerDialog from './ExplorerDialog'
@@ -63,6 +64,7 @@ export default function DocumentExplorer({
     hidingComplaints: boolean
   }
 }) {
+  const { playSound } = useSoundControls()
   const history = useNavigation<FolderId[]>(() => {
     const path = [initialFolder]
     const getParent = (id: FolderId) => fileSystem.folders[id]?.parent
@@ -311,11 +313,14 @@ export default function DocumentExplorer({
     resetFolderState()
     if (id === locationId) return
     history.push(ancestors(id))
+    playSound('explore')
   }
 
   function travel(index: number) {
+    const destination = history.entries[index]?.find((id) => folders[id])
     resetFolderState()
     history.select(index)
+    if (destination && destination !== locationId) playSound('explore')
   }
 
   function folderTree(parent: FolderId | null, depth = 0): { id: FolderId; depth: number }[] {

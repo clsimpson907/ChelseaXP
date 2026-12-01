@@ -11,7 +11,9 @@ import { reviewReturnKey } from './ComplaintReview'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import DesktopWindow from './DesktopWindow'
 import PhoneCalendar from './PhoneCalendar'
-import PictureViewer from './PictureViewer'
+import PictureViewer, { type ViewerPhoto } from './PictureViewer'
+import SoundControls from './SoundControls'
+import { SiteSoundContext, useSiteSounds, useSoundControls } from './siteSounds'
 import { siteDate } from './siteDate'
 import ComplaintsForm from './ComplaintsForm'
 import ControlPanel from './ControlPanel'
@@ -31,7 +33,7 @@ const shortcuts = [
 ] as const
 
 const pictureViewer = {
-  id: 'picture-viewer', label: 'Windows Picture and Fax Viewer', icon: '/icons/picture-and-fax-viewer.png',
+  id: 'picture-viewer', label: 'Picture and Fax Viewer', icon: '/icons/picture-and-fax-viewer.png',
 } as const
 
 const apps = [
@@ -58,7 +60,7 @@ type WindowEntry = {
   controlPage?: 'complaints'
   helpTopic?: string
   search?: boolean
-  picture?: { name: string; src: string; returnTo?: number }
+  picture?: { photos: ViewerPhoto[]; initialIndex: number; returnTo?: number }
 }
 
 let nextWindowInstance = 2
@@ -171,7 +173,8 @@ function AppContent({ entry, selection, setSelection, setCaption, open, close, a
     case 'notepad':
       return <pre className="notepad-text">{credits}</pre>
     case 'picture-viewer':
-      return entry.picture && <PictureViewer name={entry.picture.name} src={entry.picture.src} />
+      return entry.picture && <PictureViewer photos={entry.picture.photos} initialIndex={entry.picture.initialIndex}
+        active={active} onPhotoChange={(name) => updateCaption(`${name} - ${pictureViewer.label}`)} />
     case 'control':
       return <ControlPanel onClose={close} active={active} onCaptionChange={updateCaption} key={navigation} initialPage={entry.controlPage} openHelp={() => open('help')}
         favoriteCommands={explorerAvailable ? favorites.items.map((target) => ({
@@ -215,22 +218,30 @@ function LocalClock({ showDate = false, compact = false }: { showDate?: boolean;
 }
 
 export default function App() {
+  const sounds = useSiteSounds()
+  const [crashed, setCrashed] = useState(false)
+
   useEffect(() => {
     void refreshPublishedCopies().catch(() => {})
   }, [])
 
-  const [crashed, setCrashed] = useState(false)
-
-  if (crashed) return <BlueScreen
-    message="An error has occurred. ChelseaXP could not continue."
-    explanation="The ChelseaXP system folder was deleted. Your desktop will restart."
-    code="0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED"
-    onContinue={() => setCrashed(false)} />
-
-  return <DesktopSession crash={() => setCrashed(true)} />
+  return (
+    <SiteSoundContext.Provider value={sounds}>
+      {crashed ? <BlueScreen
+        message="An error has occurred. ChelseaXP could not continue."
+        explanation="The ChelseaXP system folder was deleted. Your desktop will restart."
+        code="0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED"
+        onContinue={() => {
+          sounds.playSound('startup')
+          setCrashed(false)
+        }} />
+        : <DesktopSession crash={() => setCrashed(true)} />}
+    </SiteSoundContext.Provider>
+  )
 }
 
 function DesktopSession({ crash }: { crash: () => void }) {
+  const { playSound } = useSoundControls()
   const [returningToReview] = useState(() => sessionStorage.getItem(reviewReturnKey) !== null)
   const [windows, setWindows] = useState<WindowEntry[]>(() => returningToReview
     ? [{ id: 'about', instance: 0, minimized: false }, { id: 'control', instance: 1, minimized: false, controlPage: 'complaints' }]
@@ -438,6 +449,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
     const destination = folder || controlPage || helpTopic || search
       ? { ...entry, folder, controlPage, helpTopic, search, caption: undefined, icon: undefined, navigation: (entry.navigation ?? 0) + 1 }
       : entry
+    if (!search && (id === 'computer' || id === 'documents')) playSound('explore')
     showWindow(destination)
   }
 
@@ -503,12 +515,16 @@ function DesktopSession({ crash }: { crash: () => void }) {
     else if (!isPhone) {
       const picture = sessionFiles.find((file) => file.id === id)
       if (!picture?.imageSrc) return
+      const photos = fileSystem.children(picture.parent).flatMap((file) => file.imageSrc
+        ? [{ id: file.id, name: file.name, src: file.imageSrc }] : [])
+      const initialIndex = photos.findIndex((file) => file.id === id)
+      if (initialIndex < 0) return
       showWindow({
         id: pictureViewer.id,
         instance: nextWindowInstance++,
         minimized: false,
         caption: `${picture.name} - ${pictureViewer.label}`,
-        picture: { name: picture.name, src: picture.imageSrc, returnTo },
+        picture: { photos, initialIndex, returnTo },
       })
     }
   }
@@ -602,10 +618,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
               <path d="M1 2h7L4.5 6 1 2ZM4 6h1v7H4zM7 10h2v4H7zM10 7h2v7h-2zM13 4h2v10h-2z" />
             </svg>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-              <path fill="currentColor" d="M1 6h3l4-4v12l-4-4H1z" />
-              <path fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" d="m10.5 5 3-2m-2.5 5h4m-4.5 3 3 2" />
-            </svg>
+            <SoundControls below />
             <LocalClock compact />
           </div>
         </header>
@@ -797,7 +810,10 @@ function DesktopSession({ crash }: { crash: () => void }) {
             </button>
           )
         })}
-        <LocalClock />
+        <div className="taskbar-tray">
+          <SoundControls />
+          <LocalClock />
+        </div>
       </footer>
     </div>
   )

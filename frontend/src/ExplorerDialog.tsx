@@ -1,5 +1,6 @@
 import { useId, useRef, type MouseEventHandler, type ReactNode } from 'react'
 import DialogFrame from './DialogFrame'
+import { useDialogSound } from './siteSounds'
 
 export default function ExplorerDialog({ title, children, onClose, onConfirm }: {
   title: string
@@ -10,6 +11,7 @@ export default function ExplorerDialog({ title, children, onClose, onConfirm }: 
   const id = useId()
   const confirmButton = useRef<HTMLButtonElement>(null)
   const dismissButton = useRef<HTMLButtonElement>(null)
+  useDialogSound(onConfirm ? 'exclamation' : undefined)
 
   return (
     <DialogFrame title={title} descriptionId={id + '-description'}
