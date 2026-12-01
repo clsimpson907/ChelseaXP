@@ -88,6 +88,7 @@ export default function DocumentExplorer({
   const [sidebar, setSidebar] = useState<'tasks' | 'folders' | 'search'>(initialSearch ? 'search' : 'tasks')
   const [search, setSearch] = useState<SearchCriteria | null>(null)
   const [viewPreferences, setViewPreferences] = useState<Partial<Record<FolderId | 'search-results', View>>>({})
+  const [unavailablePhotos, setUnavailablePhotos] = useState(() => new Set<string>())
   const files = useRef<HTMLElement>(null)
   const lastPointer = useRef('')
   const renameInput = useRef<HTMLInputElement>(null)
@@ -229,13 +230,24 @@ export default function DocumentExplorer({
     })
   }
 
+  function photoSource(entry: { imageSrc?: string } | undefined) {
+    const src = entry?.imageSrc
+    return src && !unavailablePhotos.has(src) ? src : undefined
+  }
+
+  function markPhotoUnavailable(src: string | undefined) {
+    if (!src) return
+    setUnavailablePhotos((current) => current.has(src) ? current : new Set(current).add(src))
+  }
+
   function folderPhotos(folder: FolderId) {
-    return fileSystem.children(folder).filter((entry) => entry.imageSrc).slice(0, 4)
+    return fileSystem.children(folder).filter(photoSource).slice(0, 4)
   }
 
   const selected = entries.find((entry) => entry.id === selection)
-  const previewItem = view === 'Filmstrip' ? selected ?? entries.find((entry) => entry.imageSrc) : undefined
+  const previewItem = view === 'Filmstrip' ? selected ?? entries.find(photoSource) : undefined
   const preview = previewItem?.folder ? folderPhotos(previewItem.folder)[0] : previewItem
+  const previewSource = photoSource(preview)
   const canOpenSelection = Boolean(selected?.folder || selected?.open)
   const modifiedAt = selected
     ? (selected.folder === 'disk' ? undefined : selected.modifiedAt)
@@ -410,14 +422,17 @@ export default function DocumentExplorer({
 
   function renderEntryIcon(entry: Entry, iconSize: number) {
     if (view === 'Thumbnails' || view === 'Filmstrip') {
-      if (entry.imageSrc) {
-        return <img className="explorer-photo-thumbnail" src={entry.imageSrc} alt="" width={88} height={88} loading="lazy" draggable={false} />
+      const src = photoSource(entry)
+      if (src) {
+        return <img className="explorer-photo-thumbnail" src={src} alt="" width={88} height={88} loading="lazy" draggable={false}
+          referrerPolicy="no-referrer" onError={() => markPhotoUnavailable(src)} />
       }
       const photos = entry.folder ? folderPhotos(entry.folder) : []
       if (photos.length) {
         return <span className="explorer-folder-thumbnail" aria-hidden="true">
           <span className="explorer-folder-thumbnail-photos">
-            {photos.map((photo) => <img key={photo.id} src={photo.imageSrc} alt="" loading="lazy" draggable={false} />)}
+            {photos.map((photo) => <img key={photo.id} src={photo.imageSrc} alt="" loading="lazy" draggable={false}
+              referrerPolicy="no-referrer" onError={() => markPhotoUnavailable(photo.imageSrc)} />)}
           </span>
         </span>
       }
@@ -669,7 +684,8 @@ export default function DocumentExplorer({
           }}>
           {activeSearch && <p className="explorer-empty" role="status">{entries.length} search results</p>}
           {view === 'Filmstrip' && <section className="explorer-filmstrip-preview" aria-label="Filmstrip preview">
-            {preview?.imageSrc ? <img key={preview.id} src={preview.imageSrc} alt={preview.name} draggable={false} />
+            {preview && previewSource ? <img key={preview.id} src={previewSource} alt={preview.name} draggable={false}
+              referrerPolicy="no-referrer" onError={() => markPhotoUnavailable(previewSource)} />
               : <p className="explorer-empty">No preview available.</p>}
           </section>}
           {hiddenContents ? (

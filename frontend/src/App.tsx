@@ -18,6 +18,7 @@ import HelpCenter from './HelpCenter'
 import DocumentExplorer, { type DesktopItem } from './DocumentExplorer'
 import { locations, fixedLocations, movableLocations, premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations'
 import { pictureFiles } from './pictureFiles'
+import { loadSessionCats } from './sessionCats'
 import credits from './credits.txt?raw'
 import './desktop.css'
 
@@ -296,6 +297,29 @@ function DesktopSession({ crash }: { crash: () => void }) {
   const phoneStartButton = useRef<HTMLButtonElement>(null)
   const startProfileButton = useRef<HTMLButtonElement>(null)
   const isPhone = useSyncExternalStore(subscribeToPhoneLayout, isPhoneLayout)
+  const catsAdded = useRef(false)
+
+  useEffect(() => {
+    if (isPhone || catsAdded.current) return
+    let cancelled = false
+    void loadSessionCats().then((cats) => {
+      if (cancelled || catsAdded.current) return
+      catsAdded.current = true
+      if (!cats.length) return
+      setFolderState((state) => {
+        if (state.folders.some(({ id }) => id === 'cats')) {
+          return { ...state, files: [...state.files, ...cats] }
+        }
+        const removed = state.trash.find(({ root, descendants }) => root.id === 'cats' || descendants.some(({ id }) => id === 'cats'))
+        if (!removed) return state
+        return {
+          ...state,
+          trash: state.trash.map((entry) => entry === removed ? { ...entry, files: [...entry.files, ...cats] } : entry),
+        }
+      })
+    })
+    return () => { cancelled = true }
+  }, [isPhone])
 
   const availableWindows = isPhone ? windows.filter(({ id }) => !isExplorerApp(id)) : windows
   const active = availableWindows.findLast((entry) => !entry.minimized)?.instance
