@@ -27,7 +27,7 @@ const modifiedDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long' 
 const modifiedTimeFormat = new Intl.DateTimeFormat('en-US', { timeStyle: 'short' })
 
 const views = ['Thumbnails', 'Tiles', 'Icons', 'List', 'Details'] as const
-type View = (typeof views)[number]
+type View = (typeof views)[number] | 'Filmstrip'
 
 function Icon({ icon, size = 16 }: { icon: string; size?: number }) {
   return <img src={icon.startsWith('/') ? icon : '/icons/' + icon + '.png'} alt="" width={size} height={size} />
@@ -87,10 +87,7 @@ export default function DocumentExplorer({
   const [nameError, setNameError] = useState('')
   const [sidebar, setSidebar] = useState<'tasks' | 'folders' | 'search'>(initialSearch ? 'search' : 'tasks')
   const [search, setSearch] = useState<SearchCriteria | null>(null)
-  const [folderView, setFolderView] = useState<View>('Icons')
-  const [desktopView, setDesktopView] = useState<View>('Icons')
-  const [picturesView, setPicturesView] = useState<View>('Icons')
-  const [galleryView, setGalleryView] = useState<View>('Thumbnails')
+  const [viewPreferences, setViewPreferences] = useState<Partial<Record<FolderId | 'search-results', View>>>({})
   const files = useRef<HTMLElement>(null)
   const lastPointer = useRef('')
   const renameInput = useRef<HTMLInputElement>(null)
@@ -102,13 +99,10 @@ export default function DocumentExplorer({
   const isDesktop = locationId === 'desktop'
   const isComputer = locationId === 'computer'
   const isMusic = locationId === 'music'
-  const isPictures = locationId === 'pictures'
-  const isGallery = pictureLocations.some((id) => id === locationId)
+  const isPictureFolder = locationId === 'pictures' || pictureLocations.some((id) => id === locationId)
   const isProtectedDisk = locationId === 'disk'
   const [driveRevealed, setDriveRevealed] = useState(false)
   const hiddenContents = (isProtectedDisk && !driveRevealed) || locationId === 'chelseaxp-system'
-  const view = isDesktop ? desktopView : isPictures ? picturesView : isGallery ? galleryView : folderView
-  const setView = isDesktop ? setDesktopView : isPictures ? setPicturesView : isGallery ? setGalleryView : setFolderView
   const addressId = address && folders[address] ? address : locationId
   const deleteTarget = itemDialog && 'deleteName' in itemDialog ? itemDialog : null
   const denied = itemDialog && 'deniedName' in itemDialog ? itemDialog : null
@@ -196,6 +190,9 @@ export default function DocumentExplorer({
   const activeSearch = sidebar === 'search' ? search : null
   const searchWelcome = initialSearch && locationId === initialFolder && sidebar === 'search' && !activeSearch
   const showSearchResults = Boolean(activeSearch || searchWelcome)
+  const filmstripAvailable = isPictureFolder && !showSearchResults
+  const viewLocation = showSearchResults ? 'search-results' : locationId
+  const view = viewPreferences[viewLocation] ?? (filmstripAvailable ? 'Filmstrip' : 'Icons')
   const caption = showSearchResults ? 'Search Results' : location.name
   const captionIcon = showSearchResults ? 'search-results' : location.icon
   useEffect(() => onCaptionChange(caption, '/icons/' + captionIcon + '.png'), [caption, captionIcon, onCaptionChange])
@@ -232,7 +229,14 @@ export default function DocumentExplorer({
     })
   }
 
+  function folderPhotos(folder: FolderId) {
+    return fileSystem.children(folder).filter((entry) => entry.imageSrc).slice(0, 4)
+  }
+
   const selected = entries.find((entry) => entry.id === selection)
+  const previewItem = view === 'Filmstrip' ? selected ?? entries.find((entry) => entry.imageSrc) : undefined
+  const preview = previewItem?.folder ? folderPhotos(previewItem.folder)[0] : previewItem
+  const canOpenSelection = Boolean(selected?.folder || selected?.open)
   const modifiedAt = selected
     ? (selected.folder === 'disk' ? undefined : selected.modifiedAt)
     : (isProtectedDisk ? undefined : location.modifiedAt)
@@ -377,12 +381,14 @@ export default function DocumentExplorer({
     setSelection(null)
   }
 
-  const viewCommands = views.map((option) => ({
-    label: option, checked: view === option, disabled: hiddenContents, action: () => setView(option),
+  const availableViews: readonly View[] = filmstripAvailable ? ['Filmstrip', ...views] : views
+  const viewCommands = availableViews.map((option) => ({
+    label: option, checked: view === option, disabled: hiddenContents,
+    action: () => setViewPreferences((current) => ({ ...current, [viewLocation]: option })),
   }))
   const menuActions: Record<string, { label: string; action: () => void; disabled?: boolean; checked?: boolean }[]> = {
     File: [
-      { label: 'Open', action: () => { if (selected) openEntry(selected) }, disabled: !selected || (!selected.folder && !selected.open) },
+      { label: 'Open', action: () => { if (selected) openEntry(selected) }, disabled: !canOpenSelection },
       ...(isRecycleLocation ? [{ label: 'Empty the Recycle Bin', action: () => setConfirmEmpty(true), disabled: recycleBin.hidingComplaints }] : []),
       ...(isRecycleLocation ? [{ label: restoreLabel, action: runRestore, disabled: !canRunRestore }] : []),
       { label: 'Make a new folder', action: createFolder, disabled: !canCreate },
@@ -402,9 +408,43 @@ export default function DocumentExplorer({
     Help: [{ label: 'Help and Support', action: openHelp }],
   }
 
+  function renderEntryIcon(entry: Entry, iconSize: number) {
+    if (view === 'Thumbnails' || view === 'Filmstrip') {
+      if (entry.imageSrc) {
+        return <img className="explorer-photo-thumbnail" src={entry.imageSrc} alt="" width={88} height={88} loading="lazy" draggable={false} />
+      }
+      const photos = entry.folder ? folderPhotos(entry.folder) : []
+      if (photos.length) {
+        return <span className="explorer-folder-thumbnail" aria-hidden="true">
+          <span className="explorer-folder-thumbnail-photos">
+            {photos.map((photo) => <img key={photo.id} src={photo.imageSrc} alt="" loading="lazy" draggable={false} />)}
+          </span>
+        </span>
+      }
+    }
+    return <Icon icon={entry.icon} size={iconSize} />
+  }
+
   function renderEntries(items: Entry[]) {
     const iconSize = view === 'List' || view === 'Details' ? 16 : isDesktop && view === 'Icons' ? 32 : 44
-    return <ul className="explorer-items" data-view={view} data-desktop={isDesktop && !activeSearch}>
+    return <ul key={view === 'Filmstrip' ? locationId : undefined}
+      className="explorer-items" data-view={view} data-desktop={isDesktop && !activeSearch}
+      onKeyDown={view === 'Filmstrip' ? (event) => {
+        if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+            !(event.target instanceof HTMLButtonElement)) return
+
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button.explorer-item'))
+        const index = buttons.indexOf(event.target)
+        if (index < 0) return
+        event.preventDefault()
+        const next = buttons[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+        const id = next?.dataset.entryId
+        if (!id) return
+        setSelection(id)
+        next.focus({ preventScroll: true })
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      } : undefined}>
       {items.map((entry) => <li key={entry.id}>
         {editing === entry.id && entry.folder ? <form className="explorer-item explorer-rename" onSubmit={(event) => {
           event.preventDefault()
@@ -421,6 +461,7 @@ export default function DocumentExplorer({
             }} />
           {view === 'Details' && <small>{entry.type}</small>}
         </form> : <button type="button" className="explorer-item" aria-pressed={selection === entry.id}
+          data-entry-id={view === 'Filmstrip' ? entry.id : undefined}
           data-drive={isDrive(entry) || undefined}
           {...(!isRecycleLocation ? drag(entry.folder ?? entry.id) : {})}
           {...(entry.folder ? dropItem(entry.folder, move) : {})}
@@ -430,9 +471,7 @@ export default function DocumentExplorer({
             if (event.detail === 0 || lastPointer.current === 'touch') openEntry(entry)
           }}
           onDoubleClick={() => openEntry(entry)}>
-          {view === 'Thumbnails' && entry.imageSrc ? (
-            <img className="explorer-photo-thumbnail" src={entry.imageSrc} alt="" width={88} height={88} loading="lazy" draggable={false} />
-          ) : <Icon icon={entry.icon} size={iconSize} />}
+          {renderEntryIcon(entry, iconSize)}
           <span className="explorer-item-label">{entry.name}</span>
           {view === 'Details' && <small>{entry.type}</small>}
         </button>}
@@ -563,7 +602,7 @@ export default function DocumentExplorer({
               </TaskSection>}
               {!isComputer && !isRecycleLocation && (canCreate || selected) && <TaskSection title="File and Folder Tasks">
                 {selected ? <>
-                  {!selected.type.startsWith('Deleted ') && <button type="button" onClick={() => openEntry(selected)}>
+                  {canOpenSelection && <button type="button" onClick={() => openEntry(selected)}>
                     <Icon icon={selected.icon} /> {selected.type === 'Shortcut' ? 'Open shortcut' : isDrive(selected) ? 'Open drive' : selected.folder ? 'Open this folder' : selected.type === 'Published complaint' ? 'Open complaint' : selected.type === 'Text document' ? 'Open in Notepad' : 'Open this item'}
                   </button>}
                   {canManageSelection && <>
@@ -617,8 +656,9 @@ export default function DocumentExplorer({
             </TaskSection>}
           </TaskPane>}
         </div>
-        <div className="explorer-file-pane" data-music={isMusic && !activeSearch} data-pictures={(isPictures || isGallery) && !activeSearch}>
-        <section className="explorer-files" data-protected={hiddenContents} data-search-welcome={searchWelcome || undefined} ref={files} tabIndex={-1} aria-label={location.name}
+        <div className="explorer-file-pane" data-music={isMusic && !activeSearch} data-pictures={isPictureFolder && !activeSearch}>
+        <section className="explorer-files" data-protected={hiddenContents} data-search-welcome={searchWelcome || undefined}
+          data-filmstrip={view === 'Filmstrip' || undefined} ref={files} tabIndex={-1} aria-label={location.name}
           {...((canCreate || isFavorites || locationId === 'recycle') && !activeSearch ? dropItem(locationId, move) : {})}
           onClick={(event) => {
             if (!(event.target as HTMLElement).closest('li')) {
@@ -628,6 +668,10 @@ export default function DocumentExplorer({
             }
           }}>
           {activeSearch && <p className="explorer-empty" role="status">{entries.length} search results</p>}
+          {view === 'Filmstrip' && <section className="explorer-filmstrip-preview" aria-label="Filmstrip preview">
+            {preview?.imageSrc ? <img key={preview.id} src={preview.imageSrc} alt={preview.name} draggable={false} />
+              : <p className="explorer-empty">No preview available.</p>}
+          </section>}
           {hiddenContents ? (
             <div className="explorer-protected-disk">
               <h1>These files are hidden.</h1>
