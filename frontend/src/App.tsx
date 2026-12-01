@@ -17,6 +17,7 @@ import ControlPanel from './ControlPanel'
 import HelpCenter from './HelpCenter'
 import DocumentExplorer, { type DesktopItem } from './DocumentExplorer'
 import { locations, fixedLocations, movableLocations, premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations'
+import { pictureFiles } from './pictureFiles'
 import credits from './credits.txt?raw'
 import './desktop.css'
 
@@ -56,6 +57,7 @@ const initialFiles: SessionFile[] = [
   { id: 'about', name: shortcuts[0].label, icon: shortcuts[0].icon, parent: 'desktop', type: 'Portfolio page', modifiedAt: premadeModifiedAt },
   { id: 'linkedin', name: 'LinkedIn', icon: '/icons/linkedin.png', parent: 'desktop', type: 'Internet link', modifiedAt: premadeModifiedAt },
   { id: 'credits', name: 'Credits.txt', icon: 'document', parent: 'documents', type: 'Text document', modifiedAt: premadeModifiedAt },
+  ...pictureFiles,
 ]
 
 const phoneLayout = '(max-width: 700px) and (pointer: coarse) and (hover: none)'
@@ -437,7 +439,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
   function openFile(id: SessionFile['id']) {
     if (id === 'credits') open('notepad')
     else if (id === 'forkbomb') setForkBombOpen(true)
-    else launchShortcut(id)
+    else if (id === 'about' || id === 'linkedin') launchShortcut(id)
   }
 
   function openSearch() {
@@ -455,7 +457,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
     return [
       ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && id !== 'computer' && id !== 'documents')
         .map(({ id, label, icon }) => ({ name: id === 'complaints' ? 'Complaints.exe' : label, kind: id === 'complaints' ? 'program' as const : 'file' as const, icon, open: () => open(id) })),
-      ...fileSystem.entries.filter(({ id }) => !['birby', 'chelseaxp-system', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
+      ...fileSystem.entries.filter(({ id, imageSrc }) => !imageSrc && !['birby', 'chelseaxp-system', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
         name: entry.name, path: entry.path, location: entry.folder, parent: fileSystem.listedParent(entry),
         kind: entry.folder ? 'folder' as const : entry.type === 'Application' ? 'program' as const : 'file' as const,
         icon: entry.icon, open: () => openVirtualEntry(entry),

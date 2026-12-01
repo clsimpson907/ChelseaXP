@@ -15,9 +15,9 @@ import SearchCompanion, { type SearchCriteria } from './SearchCompanion'
 import ChromeOverflow from './ChromeOverflow'
 import ExplorerMenuBar from './ExplorerMenuBar'
 import TaskPane, { TaskSection } from './TaskPane'
-import { canCreateFolder, type FolderId, type SessionFolder } from './explorerLocations'
+import { canCreateFolder, pictureLocations, type FolderId, type SessionFolder } from './explorerLocations'
 
-type Entry = { recyclable?: boolean; favoriteId?: string; modifiedAt?: number; id: string; name: string; icon: string; type: string; folder?: FolderId; open?: () => void }
+type Entry = { recyclable?: boolean; favoriteId?: string; modifiedAt?: number; id: string; name: string; icon: string; type: string; imageSrc?: string; folder?: FolderId; open?: () => void }
 function isDrive(entry: Entry) {
   return entry.id === 'disk' || entry.type === 'Removable Drive'
 }
@@ -90,6 +90,7 @@ export default function DocumentExplorer({
   const [folderView, setFolderView] = useState<View>('Icons')
   const [desktopView, setDesktopView] = useState<View>('Icons')
   const [picturesView, setPicturesView] = useState<View>('Icons')
+  const [galleryView, setGalleryView] = useState<View>('Thumbnails')
   const files = useRef<HTMLElement>(null)
   const lastPointer = useRef('')
   const renameInput = useRef<HTMLInputElement>(null)
@@ -102,11 +103,12 @@ export default function DocumentExplorer({
   const isComputer = locationId === 'computer'
   const isMusic = locationId === 'music'
   const isPictures = locationId === 'pictures'
+  const isGallery = pictureLocations.some((id) => id === locationId)
   const isProtectedDisk = locationId === 'disk'
   const [driveRevealed, setDriveRevealed] = useState(false)
   const hiddenContents = (isProtectedDisk && !driveRevealed) || locationId === 'chelseaxp-system'
-  const view = isDesktop ? desktopView : isPictures ? picturesView : folderView
-  const setView = isDesktop ? setDesktopView : isPictures ? setPicturesView : setFolderView
+  const view = isDesktop ? desktopView : isPictures ? picturesView : isGallery ? galleryView : folderView
+  const setView = isDesktop ? setDesktopView : isPictures ? setPicturesView : isGallery ? setGalleryView : setFolderView
   const addressId = address && folders[address] ? address : locationId
   const deleteTarget = itemDialog && 'deleteName' in itemDialog ? itemDialog : null
   const denied = itemDialog && 'deniedName' in itemDialog ? itemDialog : null
@@ -169,7 +171,7 @@ export default function DocumentExplorer({
 
   const folderEntries: Entry[] = fileSystem.children(locationId).filter(({ folder }) => folder)
   const documentEntries: (Entry & { parent: FolderId | null })[] = fileSystem.fileEntries.map((file) => ({
-    ...file, open: () => { if (file.file) openFile(file.file) },
+    ...file, open: file.imageSrc ? undefined : () => { if (file.file) openFile(file.file) },
   }))
   const favoriteEntries: Entry[] = favorites.items.map((target) => ({
     id: favoriteShortcutId(target.id), recyclable: true, name: target.name, icon: target.icon, type: 'Shortcut',
@@ -380,7 +382,7 @@ export default function DocumentExplorer({
   }))
   const menuActions: Record<string, { label: string; action: () => void; disabled?: boolean; checked?: boolean }[]> = {
     File: [
-      { label: 'Open', action: () => { if (selected) openEntry(selected) }, disabled: !selected || selected.type.startsWith('Deleted ') },
+      { label: 'Open', action: () => { if (selected) openEntry(selected) }, disabled: !selected || (!selected.folder && !selected.open) },
       ...(isRecycleLocation ? [{ label: 'Empty the Recycle Bin', action: () => setConfirmEmpty(true), disabled: recycleBin.hidingComplaints }] : []),
       ...(isRecycleLocation ? [{ label: restoreLabel, action: runRestore, disabled: !canRunRestore }] : []),
       { label: 'Make a new folder', action: createFolder, disabled: !canCreate },
@@ -428,7 +430,9 @@ export default function DocumentExplorer({
             if (event.detail === 0 || lastPointer.current === 'touch') openEntry(entry)
           }}
           onDoubleClick={() => openEntry(entry)}>
-          <Icon icon={entry.icon} size={iconSize} />
+          {view === 'Thumbnails' && entry.imageSrc ? (
+            <img className="explorer-photo-thumbnail" src={entry.imageSrc} alt="" width={88} height={88} loading="lazy" draggable={false} />
+          ) : <Icon icon={entry.icon} size={iconSize} />}
           <span className="explorer-item-label">{entry.name}</span>
           {view === 'Details' && <small>{entry.type}</small>}
         </button>}
@@ -613,7 +617,7 @@ export default function DocumentExplorer({
             </TaskSection>}
           </TaskPane>}
         </div>
-        <div className="explorer-file-pane" data-music={isMusic && !activeSearch} data-pictures={isPictures && !activeSearch}>
+        <div className="explorer-file-pane" data-music={isMusic && !activeSearch} data-pictures={(isPictures || isGallery) && !activeSearch}>
         <section className="explorer-files" data-protected={hiddenContents} data-search-welcome={searchWelcome || undefined} ref={files} tabIndex={-1} aria-label={location.name}
           {...((canCreate || isFavorites || locationId === 'recycle') && !activeSearch ? dropItem(locationId, move) : {})}
           onClick={(event) => {

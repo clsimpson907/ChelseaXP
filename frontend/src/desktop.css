@@ -1394,6 +1394,15 @@ a { color: #642989; }
   align-items: start;
 }
 
+.explorer-photo-thumbnail {
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border: 1px solid #e3d3df;
+  background: #fff;
+}
+
 .explorer-file-pane {
   display: flex;
   min-width: 0;

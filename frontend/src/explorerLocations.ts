@@ -4,6 +4,9 @@ export const locations = {
   computer: { name: 'My Computer', parent: 'desktop', icon: 'my-computer' },
   documents: { name: 'My Documents', parent: 'computer', icon: 'my-documents' },
   pictures: { name: 'My Pictures', parent: 'documents', icon: 'my-pictures' },
+  wallpapers: { name: 'Wallpapers', parent: 'pictures', icon: 'folder' },
+  cats: { name: 'Cats', parent: 'pictures', icon: 'folder' },
+  'pranks': { name: 'Pranks', parent: 'pictures', icon: 'folder' },
   music: { name: 'My Music', parent: 'documents', icon: 'my-music' },
   disk: { name: 'Local Disk (C:)', parent: 'computer', icon: 'local-disk' },
   videos: { name: 'My Videos', parent: 'documents', icon: 'folder' },
@@ -29,7 +32,8 @@ export type SessionFolder = { id: FolderId; name: string; parent: FolderId; icon
 export const locationIds = Object.keys(locations) as LocationId[]
 export const explorerPlaces = ['computer', 'documents', 'pictures', 'music', 'videos', 'downloads'] as const
 
-export const movableLocations = ['documents', 'pictures', 'music', 'videos', 'downloads', 'notes'] as const
+export const pictureLocations = ['wallpapers', 'cats', 'pranks'] as const
+export const movableLocations = ['documents', 'pictures', 'music', 'videos', 'downloads', 'notes', ...pictureLocations] as const
 export const fixedLocationIds = locationIds.filter((id) => !movableLocations.some((movable) => movable === id))
 export const fixedLocations: Partial<Record<LocationId, { name: string; parent: FolderId | null; icon: string }>> =
   Object.fromEntries(fixedLocationIds.map((id) => [id, locations[id]]))
