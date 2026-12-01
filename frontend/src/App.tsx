@@ -11,12 +11,17 @@ import { reviewReturnKey } from './ComplaintReview'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import DesktopWindow from './DesktopWindow'
 import PhoneCalendar from './PhoneCalendar'
+import PictureViewer, { type ViewerPhoto } from './PictureViewer'
+import SoundControls from './SoundControls'
+import { SiteSoundContext, useSiteSounds, useSoundControls } from './siteSounds'
 import { siteDate } from './siteDate'
 import ComplaintsForm from './ComplaintsForm'
 import ControlPanel from './ControlPanel'
 import HelpCenter from './HelpCenter'
 import DocumentExplorer, { type DesktopItem } from './DocumentExplorer'
 import { locations, fixedLocations, movableLocations, premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations'
+import { pictureFiles } from './pictureFiles'
+import { loadSessionCats } from './sessionCats'
 import credits from './credits.txt?raw'
 import './desktop.css'
 
@@ -27,19 +32,36 @@ const shortcuts = [
   { id: 'control', label: 'Control Panel', icon: '/icons/control-panel.png' },
 ] as const
 
+const pictureViewer = {
+  id: 'picture-viewer', label: 'Picture and Fax Viewer', icon: '/icons/picture-and-fax-viewer.png',
+} as const
+
 const apps = [
   ...shortcuts,
   { id: 'complaints', label: 'Complaints', icon: '/icons/mail.png' },
   { id: 'help', label: 'Help and Support Center', icon: '/icons/help-and-support.png' },
   { id: 'notepad', label: 'Credits.txt - Notepad', icon: '/icons/document.png' },
+  pictureViewer,
 ] as const
 
 type AppId = (typeof apps)[number]['id']
 
-function isExplorerApp(id: string) {
-  return id === 'computer' || id === 'documents'
+function isDesktopOnlyApp(id: string) {
+  return id === 'computer' || id === 'documents' || id === pictureViewer.id
 }
-type WindowEntry = { id: AppId; instance: number; caption?: string; icon?: string; minimized: boolean; folder?: FolderId; navigation?: number; controlPage?: 'complaints'; helpTopic?: string; search?: boolean }
+type WindowEntry = {
+  id: AppId
+  instance: number
+  caption?: string
+  icon?: string
+  minimized: boolean
+  folder?: FolderId
+  navigation?: number
+  controlPage?: 'complaints'
+  helpTopic?: string
+  search?: boolean
+  picture?: { photos: ViewerPhoto[]; initialIndex: number; returnTo?: number }
+}
 
 let nextWindowInstance = 2
 
@@ -56,6 +78,7 @@ const initialFiles: SessionFile[] = [
   { id: 'about', name: shortcuts[0].label, icon: shortcuts[0].icon, parent: 'desktop', type: 'Portfolio page', modifiedAt: premadeModifiedAt },
   { id: 'linkedin', name: 'LinkedIn', icon: '/icons/linkedin.png', parent: 'desktop', type: 'Internet link', modifiedAt: premadeModifiedAt },
   { id: 'credits', name: 'Credits.txt', icon: 'document', parent: 'documents', type: 'Text document', modifiedAt: premadeModifiedAt },
+  ...pictureFiles,
 ]
 
 const phoneLayout = '(max-width: 700px) and (pointer: coarse) and (hover: none)'
@@ -149,6 +172,9 @@ function AppContent({ entry, selection, setSelection, setCaption, open, close, a
         openHelp={() => open('help')} openControlPanel={() => open('control')} />
     case 'notepad':
       return <pre className="notepad-text">{credits}</pre>
+    case 'picture-viewer':
+      return entry.picture && <PictureViewer photos={entry.picture.photos} initialIndex={entry.picture.initialIndex}
+        active={active} onPhotoChange={(name) => updateCaption(`${name} - ${pictureViewer.label}`)} />
     case 'control':
       return <ControlPanel onClose={close} active={active} onCaptionChange={updateCaption} key={navigation} initialPage={entry.controlPage} openHelp={() => open('help')}
         favoriteCommands={explorerAvailable ? favorites.items.map((target) => ({
@@ -192,22 +218,30 @@ function LocalClock({ showDate = false, compact = false }: { showDate?: boolean;
 }
 
 export default function App() {
+  const sounds = useSiteSounds()
+  const [crashed, setCrashed] = useState(false)
+
   useEffect(() => {
     void refreshPublishedCopies().catch(() => {})
   }, [])
 
-  const [crashed, setCrashed] = useState(false)
-
-  if (crashed) return <BlueScreen
-    message="An error has occurred. ChelseaXP could not continue."
-    explanation="The ChelseaXP system folder was deleted. Your desktop will restart."
-    code="0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED"
-    onContinue={() => setCrashed(false)} />
-
-  return <DesktopSession crash={() => setCrashed(true)} />
+  return (
+    <SiteSoundContext.Provider value={sounds}>
+      {crashed ? <BlueScreen
+        message="An error has occurred. ChelseaXP could not continue."
+        explanation="The ChelseaXP system folder was deleted. Your desktop will restart."
+        code="0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED"
+        onContinue={() => {
+          sounds.playSound('startup')
+          setCrashed(false)
+        }} />
+        : <DesktopSession crash={() => setCrashed(true)} />}
+    </SiteSoundContext.Provider>
+  )
 }
 
 function DesktopSession({ crash }: { crash: () => void }) {
+  const { playSound } = useSoundControls()
   const [returningToReview] = useState(() => sessionStorage.getItem(reviewReturnKey) !== null)
   const [windows, setWindows] = useState<WindowEntry[]>(() => returningToReview
     ? [{ id: 'about', instance: 0, minimized: false }, { id: 'control', instance: 1, minimized: false, controlPage: 'complaints' }]
@@ -294,8 +328,31 @@ function DesktopSession({ crash }: { crash: () => void }) {
   const phoneStartButton = useRef<HTMLButtonElement>(null)
   const startProfileButton = useRef<HTMLButtonElement>(null)
   const isPhone = useSyncExternalStore(subscribeToPhoneLayout, isPhoneLayout)
+  const catsAdded = useRef(false)
 
-  const availableWindows = isPhone ? windows.filter(({ id }) => !isExplorerApp(id)) : windows
+  useEffect(() => {
+    if (isPhone || catsAdded.current) return
+    let cancelled = false
+    void loadSessionCats().then((cats) => {
+      if (cancelled || catsAdded.current) return
+      catsAdded.current = true
+      if (!cats.length) return
+      setFolderState((state) => {
+        if (state.folders.some(({ id }) => id === 'cats')) {
+          return { ...state, files: [...state.files, ...cats] }
+        }
+        const removed = state.trash.find(({ root, descendants }) => root.id === 'cats' || descendants.some(({ id }) => id === 'cats'))
+        if (!removed) return state
+        return {
+          ...state,
+          trash: state.trash.map((entry) => entry === removed ? { ...entry, files: [...entry.files, ...cats] } : entry),
+        }
+      })
+    })
+    return () => { cancelled = true }
+  }, [isPhone])
+
+  const availableWindows = isPhone ? windows.filter(({ id }) => !isDesktopOnlyApp(id)) : windows
   const active = availableWindows.findLast((entry) => !entry.minimized)?.instance
   const phoneApp = isPhone && !phoneHome ? active : undefined
 
@@ -382,7 +439,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function open(id: AppId, folder?: FolderId, controlPage?: 'complaints', helpTopic?: string, search?: boolean) {
-    if (isPhone && isExplorerApp(id)) return
+    if (isPhone && isDesktopOnlyApp(id)) return
     const destinationId = folder ?? (id === 'documents' ? 'documents' : undefined)
     if (destinationId && !Object.hasOwn(fixedLocations, destinationId) &&
       !sessionFolders.some((item) => item.id === destinationId)) return
@@ -392,10 +449,15 @@ function DesktopSession({ crash }: { crash: () => void }) {
     const destination = folder || controlPage || helpTopic || search
       ? { ...entry, folder, controlPage, helpTopic, search, caption: undefined, icon: undefined, navigation: (entry.navigation ?? 0) + 1 }
       : entry
-    setWindows((entries) => [...entries.filter((item) => item.instance !== instance), destination])
+    if (!search && (id === 'computer' || id === 'documents')) playSound('explore')
+    showWindow(destination)
+  }
+
+  function showWindow(entry: WindowEntry) {
+    setWindows((entries) => [...entries.filter((item) => item.instance !== entry.instance), entry])
     setPhoneHome(false)
     setStartOpen(false)
-    focusWindow(instance)
+    focusWindow(entry.instance)
   }
 
   function focusWindow(instance: number) {
@@ -403,15 +465,27 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function close(instance: number) {
-    const id = windows.find((entry) => entry.instance === instance)?.id
+    const closing = windows.find((entry) => entry.instance === instance)
     setWindows((entries) => entries.filter((entry) => entry.instance !== instance))
     if (isPhone) {
       setPhoneHome(true)
       setPhonePage('today')
     }
-    requestAnimationFrame(() => {
-      desktop.current?.querySelector<HTMLButtonElement>(`[data-app="${id}"]`)?.focus()
-    })
+    if (closing?.picture) {
+      if (active !== instance) return
+      const recipient = availableWindows.find((entry) => entry.instance === closing.picture?.returnTo && !entry.minimized)
+        ?? availableWindows.findLast((entry) => entry.instance !== instance && !entry.minimized)
+      requestAnimationFrame(() => {
+        const window = recipient && document.getElementById(`window-${recipient.instance}`)
+        const selected = window?.querySelector<HTMLButtonElement>('.explorer-item[aria-pressed="true"]')
+        const focusTarget = selected ?? window ?? startButton.current
+        focusTarget?.focus({ preventScroll: true })
+      })
+    } else {
+      requestAnimationFrame(() => {
+        desktop.current?.querySelector<HTMLButtonElement>(`[data-app="${closing?.id}"]`)?.focus()
+      })
+    }
   }
 
   function minimize(instance: number) {
@@ -434,10 +508,25 @@ function DesktopSession({ crash }: { crash: () => void }) {
     else open(id)
   }
 
-  function openFile(id: SessionFile['id']) {
+  function openFile(id: SessionFile['id'], returnTo?: number) {
     if (id === 'credits') open('notepad')
     else if (id === 'forkbomb') setForkBombOpen(true)
-    else launchShortcut(id)
+    else if (id === 'about' || id === 'linkedin') launchShortcut(id)
+    else if (!isPhone) {
+      const picture = sessionFiles.find((file) => file.id === id)
+      if (!picture?.imageSrc) return
+      const photos = fileSystem.children(picture.parent).flatMap((file) => file.imageSrc
+        ? [{ id: file.id, name: file.name, src: file.imageSrc }] : [])
+      const initialIndex = photos.findIndex((file) => file.id === id)
+      if (initialIndex < 0) return
+      showWindow({
+        id: pictureViewer.id,
+        instance: nextWindowInstance++,
+        minimized: false,
+        caption: `${picture.name} - ${pictureViewer.label}`,
+        picture: { photos, initialIndex, returnTo },
+      })
+    }
   }
 
   function openSearch() {
@@ -453,9 +542,9 @@ function DesktopSession({ crash }: { crash: () => void }) {
 
   function runTargets(): RunTarget[] {
     return [
-      ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && id !== 'computer' && id !== 'documents')
+      ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && !isDesktopOnlyApp(id))
         .map(({ id, label, icon }) => ({ name: id === 'complaints' ? 'Complaints.exe' : label, kind: id === 'complaints' ? 'program' as const : 'file' as const, icon, open: () => open(id) })),
-      ...fileSystem.entries.filter(({ id }) => !['birby', 'chelseaxp-system', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
+      ...fileSystem.entries.filter(({ id, imageSrc }) => !imageSrc && !['birby', 'chelseaxp-system', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
         name: entry.name, path: entry.path, location: entry.folder, parent: fileSystem.listedParent(entry),
         kind: entry.folder ? 'folder' as const : entry.type === 'Application' ? 'program' as const : 'file' as const,
         icon: entry.icon, open: () => openVirtualEntry(entry),
@@ -529,10 +618,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
               <path d="M1 2h7L4.5 6 1 2ZM4 6h1v7H4zM7 10h2v4H7zM10 7h2v7h-2zM13 4h2v10h-2z" />
             </svg>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-              <path fill="currentColor" d="M1 6h3l4-4v12l-4-4H1z" />
-              <path fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" d="m10.5 5 3-2m-2.5 5h4m-4.5 3 3 2" />
-            </svg>
+            <SoundControls below />
             <LocalClock compact />
           </div>
         </header>
@@ -555,7 +641,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
         )}
         <nav className={isPhone ? "phone-programs" : "shortcuts"} hidden={isPhone && (phoneApp !== undefined || phonePage !== 'programs')}
           aria-label={isPhone ? "Programs" : "Portfolio apps"}>
-          {isPhone && desktopShortcuts.filter(({ id }) => !isExplorerApp(id) && id !== 'network').map(({ id, label, icon }) => id === 'linkedin' ? <LinkedInShortcut key={id} /> : (
+          {isPhone && desktopShortcuts.filter(({ id }) => !isDesktopOnlyApp(id) && id !== 'network').map(({ id, label, icon }) => id === 'linkedin' ? <LinkedInShortcut key={id} /> : (
             <button key={id} data-app={id} {...shortcutActivation(id, () => launchShortcut(id))}>
               <img className="shortcut-icon" src={icon} alt="" />
               <span>{label}</span>
@@ -598,7 +684,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
                 setSelection={(id) => setExplorerSelection((current) => {
                   if (id !== null) return { owner: selectionOwner, id }
                   return current?.owner === selectionOwner ? null : current
-                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={openFile} move={move}
+                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={(id) => openFile(id, instance)} move={move}
                 setCaption={setCaption}
                 addFolder={addFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} recycleBin={recycleBin} open={open} close={() => close(instance)} active={foreground} />
             </DesktopWindow>
@@ -724,7 +810,10 @@ function DesktopSession({ crash }: { crash: () => void }) {
             </button>
           )
         })}
-        <LocalClock />
+        <div className="taskbar-tray">
+          <SoundControls />
+          <LocalClock />
+        </div>
       </footer>
     </div>
   )

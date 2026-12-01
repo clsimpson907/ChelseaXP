@@ -8,6 +8,7 @@ export type VirtualEntry = {
   parent: FolderId | null
   type: string
   modifiedAt?: number
+  imageSrc?: string
   folder?: FolderId
   file?: SessionFile['id']
   movable?: boolean
