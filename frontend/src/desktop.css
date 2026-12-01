@@ -89,6 +89,7 @@ a { color: #642989; }
 .app-window[data-window="computer"],
 .app-window[data-window="documents"] { --window-width: 650px; --window-height: 460px; --window-offset: 50px; }
 .app-window[data-window="complaints"] { --window-width: 610px; --window-height: 570px; --window-offset: 100px; }
+.app-window[data-window="picture-viewer"] { --window-width: 760px; --window-height: 560px; --window-offset: 85px; }
 .app-window[hidden] { display: none; }
 .app-window--inactive .title-bar { background: linear-gradient(#e5c7e4, #a66caa); }
 .app-window:focus { outline: none; }
@@ -134,6 +135,7 @@ a { color: #642989; }
 
 .window-body { flex: 1; min-height: 0; overflow: auto; padding: clamp(16px, 3vw, 32px); }
 .window-body--profile { padding: 0; container-type: inline-size; }
+.app-window[data-window="picture-viewer"] > .window-body { padding: 0; overflow: hidden; }
 .window-body h1 { margin: 0; color: #55267b; font-size: clamp(1.45rem, 3vw, 2.15rem); }
 .window-body p { line-height: 1.5; }
 
@@ -1466,7 +1468,8 @@ a { color: #642989; }
   padding: 0;
   overflow: hidden;
 }
-.explorer-filmstrip-preview {
+.explorer-filmstrip-preview,
+.picture-viewer {
   display: grid;
   place-items: center;
   position: relative;
@@ -1475,7 +1478,9 @@ a { color: #642989; }
   overflow: hidden;
   background: #f7eef8;
 }
-.explorer-filmstrip-preview img {
+.picture-viewer { height: 100%; }
+.explorer-filmstrip-preview img,
+.picture-viewer img {
   position: absolute;
   inset: 0;
   margin: auto;

@@ -166,7 +166,7 @@ export default function DocumentExplorer({
 
   const folderEntries: Entry[] = fileSystem.children(locationId).filter(({ folder }) => folder)
   const documentEntries: (Entry & { parent: FolderId | null })[] = fileSystem.fileEntries.map((file) => ({
-    ...file, open: file.imageSrc ? undefined : () => { if (file.file) openFile(file.file) },
+    ...file, open: () => { if (file.file) openFile(file.file) },
   }))
   const favoriteEntries: Entry[] = favorites.items.map((target) => ({
     id: favoriteShortcutId(target.id), recyclable: true, name: target.name, icon: target.icon, type: 'Shortcut',

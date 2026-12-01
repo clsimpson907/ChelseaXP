@@ -11,6 +11,7 @@ import { reviewReturnKey } from './ComplaintReview'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import DesktopWindow from './DesktopWindow'
 import PhoneCalendar from './PhoneCalendar'
+import PictureViewer from './PictureViewer'
 import { siteDate } from './siteDate'
 import ComplaintsForm from './ComplaintsForm'
 import ControlPanel from './ControlPanel'
@@ -29,19 +30,36 @@ const shortcuts = [
   { id: 'control', label: 'Control Panel', icon: '/icons/control-panel.png' },
 ] as const
 
+const pictureViewer = {
+  id: 'picture-viewer', label: 'Windows Picture and Fax Viewer', icon: '/icons/picture-and-fax-viewer.png',
+} as const
+
 const apps = [
   ...shortcuts,
   { id: 'complaints', label: 'Complaints', icon: '/icons/mail.png' },
   { id: 'help', label: 'Help and Support Center', icon: '/icons/help-and-support.png' },
   { id: 'notepad', label: 'Credits.txt - Notepad', icon: '/icons/document.png' },
+  pictureViewer,
 ] as const
 
 type AppId = (typeof apps)[number]['id']
 
-function isExplorerApp(id: string) {
-  return id === 'computer' || id === 'documents'
+function isDesktopOnlyApp(id: string) {
+  return id === 'computer' || id === 'documents' || id === pictureViewer.id
 }
-type WindowEntry = { id: AppId; instance: number; caption?: string; icon?: string; minimized: boolean; folder?: FolderId; navigation?: number; controlPage?: 'complaints'; helpTopic?: string; search?: boolean }
+type WindowEntry = {
+  id: AppId
+  instance: number
+  caption?: string
+  icon?: string
+  minimized: boolean
+  folder?: FolderId
+  navigation?: number
+  controlPage?: 'complaints'
+  helpTopic?: string
+  search?: boolean
+  picture?: { name: string; src: string; returnTo?: number }
+}
 
 let nextWindowInstance = 2
 
@@ -152,6 +170,8 @@ function AppContent({ entry, selection, setSelection, setCaption, open, close, a
         openHelp={() => open('help')} openControlPanel={() => open('control')} />
     case 'notepad':
       return <pre className="notepad-text">{credits}</pre>
+    case 'picture-viewer':
+      return entry.picture && <PictureViewer name={entry.picture.name} src={entry.picture.src} />
     case 'control':
       return <ControlPanel onClose={close} active={active} onCaptionChange={updateCaption} key={navigation} initialPage={entry.controlPage} openHelp={() => open('help')}
         favoriteCommands={explorerAvailable ? favorites.items.map((target) => ({
@@ -321,7 +341,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
     return () => { cancelled = true }
   }, [isPhone])
 
-  const availableWindows = isPhone ? windows.filter(({ id }) => !isExplorerApp(id)) : windows
+  const availableWindows = isPhone ? windows.filter(({ id }) => !isDesktopOnlyApp(id)) : windows
   const active = availableWindows.findLast((entry) => !entry.minimized)?.instance
   const phoneApp = isPhone && !phoneHome ? active : undefined
 
@@ -408,7 +428,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function open(id: AppId, folder?: FolderId, controlPage?: 'complaints', helpTopic?: string, search?: boolean) {
-    if (isPhone && isExplorerApp(id)) return
+    if (isPhone && isDesktopOnlyApp(id)) return
     const destinationId = folder ?? (id === 'documents' ? 'documents' : undefined)
     if (destinationId && !Object.hasOwn(fixedLocations, destinationId) &&
       !sessionFolders.some((item) => item.id === destinationId)) return
@@ -418,10 +438,14 @@ function DesktopSession({ crash }: { crash: () => void }) {
     const destination = folder || controlPage || helpTopic || search
       ? { ...entry, folder, controlPage, helpTopic, search, caption: undefined, icon: undefined, navigation: (entry.navigation ?? 0) + 1 }
       : entry
-    setWindows((entries) => [...entries.filter((item) => item.instance !== instance), destination])
+    showWindow(destination)
+  }
+
+  function showWindow(entry: WindowEntry) {
+    setWindows((entries) => [...entries.filter((item) => item.instance !== entry.instance), entry])
     setPhoneHome(false)
     setStartOpen(false)
-    focusWindow(instance)
+    focusWindow(entry.instance)
   }
 
   function focusWindow(instance: number) {
@@ -429,15 +453,27 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function close(instance: number) {
-    const id = windows.find((entry) => entry.instance === instance)?.id
+    const closing = windows.find((entry) => entry.instance === instance)
     setWindows((entries) => entries.filter((entry) => entry.instance !== instance))
     if (isPhone) {
       setPhoneHome(true)
       setPhonePage('today')
     }
-    requestAnimationFrame(() => {
-      desktop.current?.querySelector<HTMLButtonElement>(`[data-app="${id}"]`)?.focus()
-    })
+    if (closing?.picture) {
+      if (active !== instance) return
+      const recipient = availableWindows.find((entry) => entry.instance === closing.picture?.returnTo && !entry.minimized)
+        ?? availableWindows.findLast((entry) => entry.instance !== instance && !entry.minimized)
+      requestAnimationFrame(() => {
+        const window = recipient && document.getElementById(`window-${recipient.instance}`)
+        const selected = window?.querySelector<HTMLButtonElement>('.explorer-item[aria-pressed="true"]')
+        const focusTarget = selected ?? window ?? startButton.current
+        focusTarget?.focus({ preventScroll: true })
+      })
+    } else {
+      requestAnimationFrame(() => {
+        desktop.current?.querySelector<HTMLButtonElement>(`[data-app="${closing?.id}"]`)?.focus()
+      })
+    }
   }
 
   function minimize(instance: number) {
@@ -460,10 +496,21 @@ function DesktopSession({ crash }: { crash: () => void }) {
     else open(id)
   }
 
-  function openFile(id: SessionFile['id']) {
+  function openFile(id: SessionFile['id'], returnTo?: number) {
     if (id === 'credits') open('notepad')
     else if (id === 'forkbomb') setForkBombOpen(true)
     else if (id === 'about' || id === 'linkedin') launchShortcut(id)
+    else if (!isPhone) {
+      const picture = sessionFiles.find((file) => file.id === id)
+      if (!picture?.imageSrc) return
+      showWindow({
+        id: pictureViewer.id,
+        instance: nextWindowInstance++,
+        minimized: false,
+        caption: `${picture.name} - ${pictureViewer.label}`,
+        picture: { name: picture.name, src: picture.imageSrc, returnTo },
+      })
+    }
   }
 
   function openSearch() {
@@ -479,7 +526,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
 
   function runTargets(): RunTarget[] {
     return [
-      ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && id !== 'computer' && id !== 'documents')
+      ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && !isDesktopOnlyApp(id))
         .map(({ id, label, icon }) => ({ name: id === 'complaints' ? 'Complaints.exe' : label, kind: id === 'complaints' ? 'program' as const : 'file' as const, icon, open: () => open(id) })),
       ...fileSystem.entries.filter(({ id, imageSrc }) => !imageSrc && !['birby', 'chelseaxp-system', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
         name: entry.name, path: entry.path, location: entry.folder, parent: fileSystem.listedParent(entry),
@@ -581,7 +628,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
         )}
         <nav className={isPhone ? "phone-programs" : "shortcuts"} hidden={isPhone && (phoneApp !== undefined || phonePage !== 'programs')}
           aria-label={isPhone ? "Programs" : "Portfolio apps"}>
-          {isPhone && desktopShortcuts.filter(({ id }) => !isExplorerApp(id) && id !== 'network').map(({ id, label, icon }) => id === 'linkedin' ? <LinkedInShortcut key={id} /> : (
+          {isPhone && desktopShortcuts.filter(({ id }) => !isDesktopOnlyApp(id) && id !== 'network').map(({ id, label, icon }) => id === 'linkedin' ? <LinkedInShortcut key={id} /> : (
             <button key={id} data-app={id} {...shortcutActivation(id, () => launchShortcut(id))}>
               <img className="shortcut-icon" src={icon} alt="" />
               <span>{label}</span>
@@ -624,7 +671,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
                 setSelection={(id) => setExplorerSelection((current) => {
                   if (id !== null) return { owner: selectionOwner, id }
                   return current?.owner === selectionOwner ? null : current
-                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={openFile} move={move}
+                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={(id) => openFile(id, instance)} move={move}
                 setCaption={setCaption}
                 addFolder={addFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} recycleBin={recycleBin} open={open} close={() => close(instance)} active={foreground} />
             </DesktopWindow>
