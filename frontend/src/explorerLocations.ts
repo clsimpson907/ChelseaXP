@@ -28,7 +28,7 @@ export const locations = {
 
 export type LocationId = keyof typeof locations
 export type FolderId = LocationId | `folder-${string}`
-export type SessionFolder = { id: FolderId; name: string; parent: FolderId; icon: string; modifiedAt: number; renamed?: boolean }
+export type SessionFolder = { id: FolderId; name: string; parent: FolderId; icon: string; modifiedAt: number; renamed?: boolean; protectedContents?: true }
 export const locationIds = Object.keys(locations) as LocationId[]
 export const explorerPlaces = ['computer', 'documents', 'pictures', 'music', 'videos', 'downloads'] as const
 

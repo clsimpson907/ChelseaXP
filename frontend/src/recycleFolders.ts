@@ -1,13 +1,15 @@
 import { fixedLocations, type FolderId, type LocationId, type SessionFolder } from './explorerLocations'
 
 export type SessionFile = {
-  id: 'credits' | 'about' | 'linkedin' | 'forkbomb' | `picture-${string}`
+  id: 'credits' | 'about' | 'linkedin' | 'forkbomb' | `picture-${string}` | `system-${string}`
   name: string
   parent: FolderId
   icon: string
   type: string
   modifiedAt: number
   imageSrc?: string
+  textContent?: string
+  openable?: boolean
 }
 export type DeletedFolder = { root: SessionFolder | SessionFile | FavoriteShortcut; isFile: boolean; descendants: SessionFolder[]; files: SessionFile[]; ancestors: SessionFolder[] }
 export const deleteConfirmationIcon = '/icons/delete-confirmation.png'

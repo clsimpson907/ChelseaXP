@@ -86,8 +86,12 @@ a { color: #642989; }
     max-height: calc(100% - 24px);
   }
 }
-.app-window[data-window="computer"],
-.app-window[data-window="documents"] { --window-width: 650px; --window-height: 460px; --window-offset: 50px; }
+.app-window:is([data-window="computer"], [data-window="documents"]) {
+  --window-width: 866px;
+  --window-height: 595px;
+  --window-offset: 25px;
+  left: calc((100% - var(--initial-width)) / 2);
+}
 .app-window[data-window="complaints"] { --window-width: 610px; --window-height: 570px; --window-offset: 100px; }
 .app-window[data-window="picture-viewer"] { --window-width: 760px; --window-height: 560px; --window-offset: 85px; }
 .app-window[hidden] { display: none; }
@@ -1092,6 +1096,14 @@ a { color: #642989; }
 }
 
 .xp-file-explorer .explorer-items[data-view="Icons"] { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+.xp-file-explorer .explorer-items[data-system-folder][data-view="Icons"] { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.xp-file-explorer [data-system-folder][data-view="Icons"] .explorer-item-label {
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  font-size: .72rem;
+}
 .xp-file-explorer :is([data-view="Icons"], [data-view="Thumbnails"], [data-view="Filmstrip"]) .explorer-item { flex-direction: column; text-align: center; }
 .xp-file-explorer .explorer-items:is([data-view="List"], [data-view="Details"]) { grid-template-columns: 1fr; }
 .xp-file-explorer [data-view="Details"] .explorer-item { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr); }

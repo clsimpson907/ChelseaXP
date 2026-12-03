@@ -1,4 +1,4 @@
-import { createVirtualFileSystem, type VirtualFileSystem, type VirtualEntry } from './virtualFileSystem'
+import { createVirtualFileSystem, type RevealableFolder, type VirtualFileSystem, type VirtualEntry } from './virtualFileSystem'
 import { refreshPublishedCopies } from './publishedComplaints'
 import RunDialog from './RunDialog'
 import { rememberRunEntry, type RunTarget } from './runEntries'
@@ -21,6 +21,7 @@ import HelpCenter from './HelpCenter'
 import DocumentExplorer, { type DesktopItem } from './DocumentExplorer'
 import { locations, fixedLocations, movableLocations, premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations'
 import { pictureFiles } from './pictureFiles'
+import { system32FolderId, systemFiles, systemFolders } from './systemFiles'
 import { loadSessionCats } from './sessionCats'
 import credits from './credits.txt?raw'
 import './desktop.css'
@@ -60,6 +61,7 @@ type WindowEntry = {
   controlPage?: 'complaints'
   helpTopic?: string
   search?: boolean
+  document?: string
   picture?: { photos: ViewerPhoto[]; initialIndex: number; returnTo?: number }
 }
 
@@ -79,6 +81,7 @@ const initialFiles: SessionFile[] = [
   { id: 'linkedin', name: 'LinkedIn', icon: '/icons/linkedin.png', parent: 'desktop', type: 'Internet link', modifiedAt: premadeModifiedAt },
   { id: 'credits', name: 'Credits.txt', icon: 'document', parent: 'documents', type: 'Text document', modifiedAt: premadeModifiedAt },
   ...pictureFiles,
+  ...systemFiles,
 ]
 
 const phoneLayout = '(max-width: 700px) and (pointer: coarse) and (hover: none)'
@@ -108,18 +111,19 @@ function LinkedInShortcut({ onClick }: { onClick?: () => void }) {
   )
 }
 
-function AppContent({ entry, selection, setSelection, setCaption, open, close, active, explorerAvailable, fileSystem, desktopItems, sessionFolders, sessionFiles, openFile, move, addFolder, renameFolder, deleteFolder, recycleBin, favorites, drag }: {
+function AppContent({ entry, selection, setSelection, setCaption, open, close, active, explorerAvailable, fileSystem, setContentsVisible, desktopItems, sessionFolders, sessionFiles, openFile, move, addFolder, renameFolder, deleteFolder, recycleBin, favorites, drag }: {
   entry: WindowEntry
   selection: string | null
   setSelection: (id: string | null) => void
   fileSystem: VirtualFileSystem
+  setContentsVisible: (folder: RevealableFolder, visible: boolean) => void
   desktopItems: DesktopItem[]
   drag: (id: string) => ReturnType<typeof dragItem>
   favorites: ExplorerFavorites
   setCaption: (instance: number, caption: string, icon?: string) => void
   sessionFolders: SessionFolder[]
   sessionFiles: SessionFile[]
-  openFile: (id: SessionFile['id']) => void
+  openFile: (id: SessionFile['id'], openedFrom?: FolderId) => void
   move: (id: string, parent: FolderId, now: number) => void
   addFolder: (parent: FolderId) => SessionFolder
   renameFolder: (id: FolderId, name: string) => string | undefined
@@ -167,11 +171,11 @@ function AppContent({ entry, selection, setSelection, setCaption, open, close, a
       )
     case 'computer':
     case 'documents':
-      return <DocumentExplorer fileSystem={fileSystem} active={active} onCaptionChange={updateCaption} selection={selection} setSelection={setSelection} key={navigation} favorites={favorites} initialFolder={folder ?? id} initialSearch={entry.search} desktopItems={desktopItems} drag={drag}
+      return <DocumentExplorer fileSystem={fileSystem} setContentsVisible={setContentsVisible} active={active} onCaptionChange={updateCaption} selection={selection} setSelection={setSelection} key={navigation} favorites={favorites} initialFolder={folder ?? id} initialSearch={entry.search} desktopItems={desktopItems} drag={drag}
         sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={openFile} move={move} addFolder={addFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} recycleBin={recycleBin}
         openHelp={() => open('help')} openControlPanel={() => open('control')} />
     case 'notepad':
-      return <pre className="notepad-text">{credits}</pre>
+      return <pre className="notepad-text">{entry.document ?? credits}</pre>
     case 'picture-viewer':
       return entry.picture && <PictureViewer photos={entry.picture.photos} initialIndex={entry.picture.initialIndex}
         active={active} onPhotoChange={(name) => updateCaption(`${name} - ${pictureViewer.label}`)} />
@@ -217,9 +221,21 @@ function LocalClock({ showDate = false, compact = false }: { showDate?: boolean;
   )
 }
 
+const systemFolderCrashes = {
+  'chelseaxp-system': {
+    explanation: 'The ChelseaXP system folder was deleted. Your desktop will restart.',
+    code: '0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED',
+  },
+  [system32FolderId]: {
+    explanation: 'The system32 folder was deleted. Your desktop will restart.',
+    code: '0017 : CHELSEAXP_SYSTEM32_DELETED',
+  },
+}
+type SystemFolderCrash = keyof typeof systemFolderCrashes
+
 export default function App() {
   const sounds = useSiteSounds()
-  const [crashed, setCrashed] = useState(false)
+  const [crashCause, setCrashCause] = useState<SystemFolderCrash | null>(null)
 
   useEffect(() => {
     void refreshPublishedCopies().catch(() => {})
@@ -227,27 +243,26 @@ export default function App() {
 
   return (
     <SiteSoundContext.Provider value={sounds}>
-      {crashed ? <BlueScreen
+      {crashCause ? <BlueScreen
         message="An error has occurred. ChelseaXP could not continue."
-        explanation="The ChelseaXP system folder was deleted. Your desktop will restart."
-        code="0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED"
+        {...systemFolderCrashes[crashCause]}
         onContinue={() => {
           sounds.playSound('startup')
-          setCrashed(false)
+          setCrashCause(null)
         }} />
-        : <DesktopSession crash={() => setCrashed(true)} />}
+        : <DesktopSession crash={setCrashCause} />}
     </SiteSoundContext.Provider>
   )
 }
 
-function DesktopSession({ crash }: { crash: () => void }) {
+function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }) {
   const { playSound } = useSoundControls()
   const [returningToReview] = useState(() => sessionStorage.getItem(reviewReturnKey) !== null)
   const [windows, setWindows] = useState<WindowEntry[]>(() => returningToReview
     ? [{ id: 'about', instance: 0, minimized: false }, { id: 'control', instance: 1, minimized: false, controlPage: 'complaints' }]
     : [{ id: 'about', instance: 0, minimized: false }])
   const [folderState, setFolderState] = useState<FolderState>(() => ({
-    folders: movableLocations.map((id) => ({ id, ...locations[id], modifiedAt: premadeModifiedAt })),
+    folders: [...movableLocations.map((id) => ({ id, ...locations[id], modifiedAt: premadeModifiedAt })), ...systemFolders],
     files: initialFiles,
     trash: [],
     locationDates: {},
@@ -257,6 +272,14 @@ function DesktopSession({ crash }: { crash: () => void }) {
     ],
   }))
   const { folders: sessionFolders, files: sessionFiles, trash } = folderState
+  const [revealedFolders, setRevealedFolders] = useState<Record<RevealableFolder, boolean>>({
+    disk: false, 'chelseaxp-system': false,
+  })
+
+  function setContentsVisible(folder: RevealableFolder, visible: boolean) {
+    setRevealedFolders((current) => ({ ...current, [folder]: visible }))
+  }
+
   const [pendingRecycle, setPendingRecycle] = useState<string | null>(null)
   const [brokenShortcut, setBrokenShortcut] = useState<string | null>(null)
   const [copiedItem, setCopiedItem] = useState<string | null>(null)
@@ -404,8 +427,8 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function deleteFolder(id: string, now: number) {
-    if (id === 'chelseaxp-system') {
-      crash()
+    if (id === 'chelseaxp-system' || id === system32FolderId) {
+      crash(id)
       return
     }
     setFolderState((state) => recycleFolder(state, id, now))
@@ -416,6 +439,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function move(id: string, parent: FolderId, now: number) {
+    if (!fileSystem.canSeeContents(parent)) return
     if (parent === 'recycle') {
       if (getDragActions(folderState, id).recyclable) setPendingRecycle(id)
       return
@@ -441,8 +465,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
   function open(id: AppId, folder?: FolderId, controlPage?: 'complaints', helpTopic?: string, search?: boolean) {
     if (isPhone && isDesktopOnlyApp(id)) return
     const destinationId = folder ?? (id === 'documents' ? 'documents' : undefined)
-    if (destinationId && !Object.hasOwn(fixedLocations, destinationId) &&
-      !sessionFolders.some((item) => item.id === destinationId)) return
+    if (destinationId && !fileSystem.canBrowseFolder(destinationId)) return
     const existing = isPhone ? windows.findLast((entry) => entry.id === id) : undefined
     const instance = existing?.instance ?? nextWindowInstance++
     const entry = { ...existing, id, instance, minimized: false }
@@ -508,14 +531,29 @@ function DesktopSession({ crash }: { crash: () => void }) {
     else open(id)
   }
 
-  function openFile(id: SessionFile['id'], returnTo?: number) {
+  function openFile(id: SessionFile['id'], returnTo?: number, openedFrom?: FolderId) {
+    const file = sessionFiles.find((item) => item.id === id)
+    if (!file) return
+    const access = { alreadyOpen: openedFrom === file.parent }
+    if (!fileSystem.canSeeContents(file.parent, access)) return
     if (id === 'credits') open('notepad')
     else if (id === 'forkbomb') setForkBombOpen(true)
     else if (id === 'about' || id === 'linkedin') launchShortcut(id)
     else if (!isPhone) {
-      const picture = sessionFiles.find((file) => file.id === id)
-      if (!picture?.imageSrc) return
-      const photos = fileSystem.children(picture.parent).flatMap((file) => file.imageSrc
+      if (file.textContent !== undefined) {
+        showWindow({
+          id: 'notepad',
+          instance: nextWindowInstance++,
+          minimized: false,
+          caption: `${file.name} - Notepad`,
+          icon: '/icons/system-files/notepad.png',
+          document: file.textContent,
+        })
+        return
+      }
+      const picture = file
+      if (!picture.imageSrc) return
+      const photos = fileSystem.children(picture.parent, access).flatMap((file) => file.imageSrc
         ? [{ id: file.id, name: file.name, src: file.imageSrc }] : [])
       const initialIndex = photos.findIndex((file) => file.id === id)
       if (initialIndex < 0) return
@@ -533,7 +571,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
     open('computer', 'computer', undefined, undefined, true)
   }
 
-  const fileSystem = createVirtualFileSystem(folderState)
+  const fileSystem = createVirtualFileSystem(folderState, revealedFolders)
 
   function openVirtualEntry(entry: VirtualEntry) {
     if (entry.file) openFile(entry.file)
@@ -544,7 +582,8 @@ function DesktopSession({ crash }: { crash: () => void }) {
     return [
       ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && !isDesktopOnlyApp(id))
         .map(({ id, label, icon }) => ({ name: id === 'complaints' ? 'Complaints.exe' : label, kind: id === 'complaints' ? 'program' as const : 'file' as const, icon, open: () => open(id) })),
-      ...fileSystem.entries.filter(({ id, imageSrc }) => !imageSrc && !['birby', 'chelseaxp-system', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
+      ...fileSystem.entries.filter(({ id, parent, imageSrc, openable }) =>
+        (!parent || fileSystem.canSeeContents(parent)) && !imageSrc && openable !== false && !['birby', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
         name: entry.name, path: entry.path, location: entry.folder, parent: fileSystem.listedParent(entry),
         kind: entry.folder ? 'folder' as const : entry.type === 'Application' ? 'program' as const : 'file' as const,
         icon: entry.icon, open: () => openVirtualEntry(entry),
@@ -580,6 +619,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
       {runOpen && <RunDialog targets={runTargets().filter(({ kind }) => !isPhone || kind === 'program')}
         recent={recentRunEntries} recentDocuments={recentRunDocuments}
         onCreateFolder={isPhone ? undefined : (parent) => addFolder(parent).id}
+        folderContentsHidden={(id) => !fileSystem.canSeeContents(id)}
         onClose={() => {
           setRunOpen(false)
           requestAnimationFrame(() => (isPhone ? phoneStartButton : startButton).current?.focus())
@@ -680,11 +720,11 @@ function DesktopSession({ crash }: { crash: () => void }) {
             <DesktopWindow key={instance} instance={instance} id={app.id} title={entry.caption ?? app.label} icon={entry.icon ?? app.icon}
               desktop={desktop} depth={depth} active={foreground} hidden={hidden}
               onActivate={() => activate(instance)} onMinimize={() => minimize(instance)} onClose={() => close(instance)}>
-              <AppContent entry={entry} explorerAvailable={!isPhone} fileSystem={fileSystem} selection={explorerSelection?.owner === selectionOwner ? explorerSelection.id : null}
+              <AppContent entry={entry} explorerAvailable={!isPhone} fileSystem={fileSystem} setContentsVisible={setContentsVisible} selection={explorerSelection?.owner === selectionOwner ? explorerSelection.id : null}
                 setSelection={(id) => setExplorerSelection((current) => {
                   if (id !== null) return { owner: selectionOwner, id }
                   return current?.owner === selectionOwner ? null : current
-                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={(id) => openFile(id, instance)} move={move}
+                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={(id, openedFrom) => openFile(id, instance, openedFrom)} move={move}
                 setCaption={setCaption}
                 addFolder={addFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} recycleBin={recycleBin} open={open} close={() => close(instance)} active={foreground} />
             </DesktopWindow>

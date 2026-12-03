@@ -1,4 +1,4 @@
-import type { VirtualFileSystem } from './virtualFileSystem'
+import type { RevealableFolder, VirtualFileSystem } from './virtualFileSystem'
 import { favoriteShortcutId } from './recycleFolders'
 import { useNavigation } from './useNavigation'
 import { useSoundControls } from './siteSounds'
@@ -18,7 +18,7 @@ import ExplorerMenuBar from './ExplorerMenuBar'
 import TaskPane, { TaskSection } from './TaskPane'
 import { canCreateFolder, pictureLocations, type FolderId, type SessionFolder } from './explorerLocations'
 
-type Entry = { recyclable?: boolean; favoriteId?: string; modifiedAt?: number; id: string; name: string; icon: string; type: string; imageSrc?: string; folder?: FolderId; open?: () => void }
+type Entry = { recyclable?: boolean; favoriteId?: string; modifiedAt?: number; id: string; name: string; icon: string; type: string; imageSrc?: string; textContent?: string; folder?: FolderId; open?: () => void }
 function isDrive(entry: Entry) {
   return entry.id === 'disk' || entry.type === 'Removable Drive'
 }
@@ -35,10 +35,11 @@ function Icon({ icon, size = 16 }: { icon: string; size?: number }) {
 }
 
 export default function DocumentExplorer({
-  onCaptionChange, initialFolder, initialSearch, fileSystem, active, selection, setSelection, openHelp, openControlPanel, sessionFolders, sessionFiles, openFile, move, addFolder, renameFolder, deleteFolder, desktopItems, recycleBin, favorites, drag,
+  onCaptionChange, initialFolder, initialSearch, fileSystem, setContentsVisible, active, selection, setSelection, openHelp, openControlPanel, sessionFolders, sessionFiles, openFile, move, addFolder, renameFolder, deleteFolder, desktopItems, recycleBin, favorites, drag,
 }: {
   onCaptionChange: (caption: string, icon: string) => void
   fileSystem: VirtualFileSystem
+  setContentsVisible: (folder: RevealableFolder, visible: boolean) => void
   initialFolder: FolderId
   initialSearch?: boolean
   active: boolean
@@ -48,7 +49,7 @@ export default function DocumentExplorer({
   openControlPanel: () => void
   sessionFolders: SessionFolder[]
   sessionFiles: SessionFile[]
-  openFile: (id: SessionFile['id']) => void
+  openFile: (id: SessionFile['id'], openedFrom?: FolderId) => void
   move: (id: string, parent: FolderId, now: number) => void
   desktopItems: DesktopItem[]
   drag: (id: string) => ReturnType<typeof dragItem>
@@ -94,8 +95,8 @@ export default function DocumentExplorer({
   const files = useRef<HTMLElement>(null)
   const lastPointer = useRef('')
   const renameInput = useRef<HTMLInputElement>(null)
-  const { folders, folderIds } = fileSystem
-  // A history entry retains its ancestors so deletion can fall back to a surviving folder.
+  const { folders, folderIds, canBrowseFolder, canSeeContents } = fileSystem
+  // An open location keeps its own visibility when an ancestor is hidden.
   const locationId = history.current.find((id) => folders[id]) ?? 'desktop'
   useEffect(() => { files.current?.scrollTo(0, 0) }, [locationId])
   const location = folders[locationId]
@@ -104,17 +105,25 @@ export default function DocumentExplorer({
   const isMusic = locationId === 'music'
   const isPictureFolder = locationId === 'pictures' || pictureLocations.some((id) => id === locationId)
   const isProtectedDisk = locationId === 'disk'
-  const [driveRevealed, setDriveRevealed] = useState(false)
-  const hiddenContents = (isProtectedDisk && !driveRevealed) || locationId === 'chelseaxp-system'
-  const addressId = address && folders[address] ? address : locationId
+  const isSystemRoot = locationId === 'chelseaxp-system'
+  const revealableFolder = locationId === 'disk' || locationId === 'chelseaxp-system' ? locationId : null
+  const visibility = fileSystem.contentsVisibility(locationId)
+  const hiddenContents = visibility !== 'visible'
+  const addressId = address && canBrowseFolder(address) ? address : locationId
   const deleteTarget = itemDialog && 'deleteName' in itemDialog ? itemDialog : null
   const denied = itemDialog && 'deniedName' in itemDialog ? itemDialog : null
-  const { back, forward } = history.destinations(([id]) => folders[id]?.name)
+  const { back, forward } = history.destinations(([id]) => canNavigateTo(id) ? folders[id].name : undefined)
+
+  function canNavigateTo(id: FolderId) {
+    return canBrowseFolder(id) || id === location.parent ||
+      (!hiddenContents && folders[id]?.parent === locationId)
+  }
 
   function ancestors(id: FolderId): FolderId[] {
     const parent = folders[id].parent
     return parent ? [id, ...ancestors(parent)] : [id]
   }
+  const isSystemFolder = isSystemRoot || visibility === 'protected'
   const addressParts = ancestors(addressId).reverse().filter((id) =>
     id === addressId || (id !== 'desktop' && id !== 'computer' && addressId !== 'disk'))
   function getOtherPlaces(): FolderId[] {
@@ -134,7 +143,7 @@ export default function DocumentExplorer({
     places.push('computer', 'network')
     return [...new Set(places)]
   }
-  const otherPlaces = getOtherPlaces().filter((id) => folders[id])
+  const otherPlaces = getOtherPlaces().filter(canNavigateTo)
 
   const published = useSyncExternalStore(subscribeToPublishedCopies, getPublishedCopies)
   useEffect(() => {
@@ -166,9 +175,12 @@ export default function DocumentExplorer({
     return folder.parent ? folderPath(folder.parent) + ' › ' + folder.name : folder.name
   }
 
-  const folderEntries: Entry[] = fileSystem.children(locationId).filter(({ folder }) => folder)
-  const documentEntries: (Entry & { parent: FolderId | null })[] = fileSystem.fileEntries.map((file) => ({
-    ...file, open: () => { if (file.file) openFile(file.file) },
+  const folderEntries: Entry[] = fileSystem.children(locationId, { alreadyOpen: true }).filter(({ folder }) => folder)
+  const documentEntries: (Entry & { parent: FolderId | null })[] = fileSystem.fileEntries.map(({ file, ...entry }) => ({
+    ...entry,
+    open: file && entry.openable !== false
+      ? () => openFile(file, entry.parent === locationId ? locationId : undefined)
+      : undefined,
   }))
   const favoriteEntries: Entry[] = favorites.items.map((target) => ({
     id: favoriteShortcutId(target.id), recyclable: true, name: target.name, icon: target.icon, type: 'Shortcut',
@@ -199,13 +211,16 @@ export default function DocumentExplorer({
   const caption = showSearchResults ? 'Search Results' : location.name
   const captionIcon = showSearchResults ? 'search-results' : location.icon
   useEffect(() => onCaptionChange(caption, '/icons/' + captionIcon + '.png'), [caption, captionIcon, onCaptionChange])
-  const entries = activeSearch ? searchEntries(activeSearch)
+  const entries = hiddenContents ? [] : activeSearch ? searchEntries(activeSearch)
     : isComputer ? computerGroups.flatMap((group) => group.entries)
     : (isDesktop ? desktopItems : isFavorites ? favoriteEntries : [...folderEntries,
       ...documentEntries.filter((file) => file.parent === locationId),
       ...(locationId === 'recycle' ? trashEntries : []),
       ...(locationId === 'published-complaints' && !recycleBin.hidingComplaints ? complaintEntries : [])
     ]).filter(({ id }) => id !== restoring && !(recycleBin.hidingComplaints && id === 'published-complaints'))
+  if (isSystemFolder && !activeSearch) {
+    entries.sort((a, b) => Number(Boolean(b.folder)) - Number(Boolean(a.folder)) || a.name.localeCompare(b.name))
+  }
 
   function searchEntries({ name, scope, category, media }: SearchCriteria) {
     function isWithin(parent: FolderId | null): boolean {
@@ -213,9 +228,9 @@ export default function DocumentExplorer({
     }
 
     const candidates = [
-      ...folderIds.filter((id) => isWithin(folders[id].parent) && (driveRevealed || !ancestors(id).slice(1).includes('disk'))).map(folderEntry),
+      ...folderIds.filter((id) => canBrowseFolder(id) && isWithin(folders[id].parent)).map(folderEntry),
       ...(scope === 'desktop' ? desktopItems.filter((item) => !item.movable && !item.folder) : []),
-      ...documentEntries.filter((file) => isWithin(file.parent)),
+      ...documentEntries.filter(({ parent }) => parent && canSeeContents(parent) && isWithin(parent)),
     ]
     const query = name.trim().toLowerCase()
     return candidates.filter((entry) => {
@@ -304,8 +319,14 @@ export default function DocumentExplorer({
     setSearch(null)
   }
 
+  function setProtectedContentsVisible(visible: boolean) {
+    if (!revealableFolder) return
+    setContentsVisible(revealableFolder, visible)
+    resetFolderState()
+  }
+
   function openLocation(id: FolderId) {
-    if (!folders[id]) return
+    if (!canNavigateTo(id)) return
     if (id === 'birby') {
       setAccessDenied(true)
       return
@@ -317,7 +338,7 @@ export default function DocumentExplorer({
   }
 
   function travel(index: number) {
-    const destination = history.entries[index]?.find((id) => folders[id])
+    const destination = history.entries[index]?.find(canNavigateTo)
     resetFolderState()
     history.select(index)
     if (destination && destination !== locationId) playSound('explore')
@@ -325,7 +346,7 @@ export default function DocumentExplorer({
 
   function folderTree(parent: FolderId | null, depth = 0): { id: FolderId; depth: number }[] {
     return folderIds.filter((id) => folders[id].parent === parent)
-      .flatMap((id) => [{ id, depth }, ...(id === 'disk' && !driveRevealed ? [] : folderTree(id, depth + 1))])
+      .flatMap((id) => [{ id, depth }, ...(canSeeContents(id) ? folderTree(id, depth + 1) : [])])
   }
 
   function openEntry(entry: Entry) {
@@ -446,9 +467,11 @@ export default function DocumentExplorer({
   }
 
   function renderEntries(items: Entry[]) {
-    const iconSize = view === 'List' || view === 'Details' ? 16 : isDesktop && view === 'Icons' ? 32 : 44
+    const compactIcons = view === 'Icons' && (isDesktop || (isSystemFolder && !activeSearch))
+    const iconSize = view === 'List' || view === 'Details' ? 16 : compactIcons ? 32 : 44
     return <ul key={view === 'Filmstrip' ? locationId : undefined}
       className="explorer-items" data-view={view} data-desktop={isDesktop && !activeSearch}
+      data-system-folder={(isSystemFolder && !activeSearch) || undefined}
       onKeyDown={view === 'Filmstrip' ? (event) => {
         if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
             event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -492,7 +515,7 @@ export default function DocumentExplorer({
           }}
           onDoubleClick={() => openEntry(entry)}>
           {renderEntryIcon(entry, iconSize)}
-          <span className="explorer-item-label">{entry.name}</span>
+          <span className="explorer-item-label" title={isSystemFolder && !activeSearch && view === 'Icons' ? entry.name : undefined}>{entry.name}</span>
           {view === 'Details' && <small>{entry.type}</small>}
         </button>}
       </li>)}
@@ -589,7 +612,7 @@ export default function DocumentExplorer({
       <div className="explorer-layout" data-sidebar={sidebar}>
         <div className="explorer-folders">
           {sidebar === 'search' ? <SearchCompanion
-            folders={folderIds.map((id) => ({ id, name: folderPath(id) }))}
+            folders={folderIds.filter(canBrowseFolder).map((id) => ({ id, name: folderPath(id) }))}
             current={locationId}
             onClose={() => toggleSidebar('search')}
             onReset={() => { setSearch(null); setSelection(null) }}
@@ -601,9 +624,9 @@ export default function DocumentExplorer({
                   <Icon icon="control-panel" /> Change a setting
                 </button>
               </TaskSection>}
-              {isProtectedDisk && <TaskSection title="System Tasks" variant="system">
-                <button type="button" onClick={() => { setDriveRevealed(!driveRevealed); resetFolderState() }}>
-                  <Icon icon="explorer-folders" /> <span>{driveRevealed ? "Hide" : "Show"} the contents of<br />this drive</span>
+              {revealableFolder && <TaskSection title="System Tasks" variant="system">
+                <button type="button" onClick={() => setProtectedContentsVisible(hiddenContents)}>
+                  <Icon icon="explorer-folders" /> <span>{hiddenContents ? 'Show' : 'Hide'} the contents of<br />this {isProtectedDisk ? 'drive' : 'folder'}</span>
                 </button>
                 <button type="button" disabled>
                   <Icon icon="control-panel" /> Add or remove programs
@@ -623,7 +646,7 @@ export default function DocumentExplorer({
               {!isComputer && !isRecycleLocation && (canCreate || selected) && <TaskSection title="File and Folder Tasks">
                 {selected ? <>
                   {canOpenSelection && <button type="button" onClick={() => openEntry(selected)}>
-                    <Icon icon={selected.icon} /> {selected.type === 'Shortcut' ? 'Open shortcut' : isDrive(selected) ? 'Open drive' : selected.folder ? 'Open this folder' : selected.type === 'Published complaint' ? 'Open complaint' : selected.type === 'Text document' ? 'Open in Notepad' : 'Open this item'}
+                    <Icon icon={selected.icon} /> {selected.type === 'Shortcut' ? 'Open shortcut' : isDrive(selected) ? 'Open drive' : selected.folder ? 'Open this folder' : selected.type === 'Published complaint' ? 'Open complaint' : selected.textContent !== undefined || selected.type === 'Text document' ? 'Open in Notepad' : 'Open this item'}
                   </button>}
                   {canManageSelection && <>
                     {!selected.favoriteId && <button type="button" onClick={renameSelection}>
@@ -679,7 +702,7 @@ export default function DocumentExplorer({
         <div className="explorer-file-pane" data-music={isMusic && !activeSearch} data-pictures={isPictureFolder && !activeSearch}>
         <section className="explorer-files" data-protected={hiddenContents} data-search-welcome={searchWelcome || undefined}
           data-filmstrip={view === 'Filmstrip' || undefined} ref={files} tabIndex={-1} aria-label={location.name}
-          {...((canCreate || isFavorites || locationId === 'recycle') && !activeSearch ? dropItem(locationId, move) : {})}
+          {...(((canCreate && !isSystemRoot) || isFavorites || locationId === 'recycle') && !activeSearch ? dropItem(locationId, move) : {})}
           onClick={(event) => {
             if (!(event.target as HTMLElement).closest('li')) {
               setSelection(null)
@@ -687,7 +710,7 @@ export default function DocumentExplorer({
               setNameError('')
             }
           }}>
-          {activeSearch && <p className="explorer-empty" role="status">{entries.length} search results</p>}
+          {activeSearch && !hiddenContents && <p className="explorer-empty" role="status">{entries.length} search results</p>}
           {view === 'Filmstrip' && <section className="explorer-filmstrip-preview" aria-label="Filmstrip preview">
             {preview && previewSource ? <img key={preview.id} src={previewSource} alt={preview.name} draggable={false}
               referrerPolicy="no-referrer" onError={() => markPhotoUnavailable(previewSource)} />
@@ -697,7 +720,7 @@ export default function DocumentExplorer({
             <div className="explorer-protected-disk">
               <h1>These files are hidden.</h1>
               <p>This folder contains files that keep your system working properly. You should not modify its contents.</p>
-              {isProtectedDisk && <button type="button" onClick={() => { setDriveRevealed(true); resetFolderState() }}>Show the contents of this drive</button>}
+              {revealableFolder && <button type="button" onClick={() => setProtectedContentsVisible(true)}>Show the contents of this {isProtectedDisk ? 'drive' : 'folder'}</button>}
             </div>
           ) : searchWelcome ? <p className="explorer-empty">To start your search, choose an option in Search Companion.</p>
           : isComputer && !activeSearch ? computerGroups.map((group) => (

@@ -42,7 +42,9 @@ Open **Start → My Documents** for Downloads, project notes, and Credits.txt. O
 - Use **View** to choose Thumbnails, Tiles, Icons, List, or Details. The dot marks the current layout.
 - **Other Places** links to nearby locations. **Details** describes the folder or selected item.
 
-**Local Disk (C:)** initially hides its contents. Select **Show the contents of this drive** to reveal them. The floppy and CD drives ask you to insert a disk. Credits.txt opens in its own Notepad window.
+**Local Disk (C:)** initially hides its contents. Select **Show the contents of this drive**, then open **ChelseaXP** and select **Show the contents of this folder**. Either location can be hidden again from **System Tasks**. Hiding the drive leaves any already-open **ChelseaXP** window as it is. The subfolders inside **ChelseaXP**, including **system32**, keep their contents hidden. Some files directly inside **ChelseaXP**, such as **win.ini**, open in Notepad. Credits.txt also opens in its own Notepad window. The floppy and CD drives ask you to insert a disk.
+
+Deleting the virtual **ChelseaXP** or **system32** folder brings up a simulated blue screen. Press any key or click to restart the ChelseaXP desktop and restore its starting files.
 
 ## Searching with Birby
 
