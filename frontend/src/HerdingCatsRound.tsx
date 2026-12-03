@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
+import { measureWindow } from './useWindowDrag'
+import { catSize, catSpeed, catSpawnInterval, firstSpawnDelay, keepCatOnDesktop, maxCats, moveCat, spawnCat, type Cat } from './herdingCatsMotion'
+
+type Grab = { id: number; pointer: number; offsetX: number; offsetY: number }
+const coatLabels = { 'brown-tabby': 'Brown tabby', calico: 'Calico', tuxedo: 'Tuxedo' } as const
+
+export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
+  desktop: RefObject<HTMLElement | null>
+  portal: RefObject<HTMLDivElement | null>
+  depth: number
+  onReturn: () => void
+}) {
+  const layer = useRef<HTMLDivElement>(null)
+  const cats = useRef<Cat[]>([])
+  const grab = useRef<Grab | null>(null)
+  const [visibleCats, setVisibleCats] = useState<Cat[]>([])
+  const [heldCat, setHeldCat] = useState<number | null>(null)
+
+  useEffect(() => {
+    const startedAt = performance.now()
+    let previous = startedAt
+    let nextSpawn = firstSpawnDelay
+    let nextId = 0
+    let frame: number
+
+    function animate(now: number) {
+      const area = desktop.current
+      const elapsed = now - startedAt
+      const distance = catSpeed(elapsed) * Math.min(now - previous, 50) / 1000
+      previous = now
+
+      if (area && (cats.current.length || elapsed >= nextSpawn)) {
+        const bounds = { width: area.clientWidth, height: area.clientHeight }
+        const current = cats.current
+        let updated = current.length
+          ? current.map((cat) => cat.id === grab.current?.id ? cat : moveCat(cat, distance, bounds))
+          : current
+        const opening = portal.current
+        if (elapsed >= nextSpawn && updated.length < maxCats && opening?.getClientRects().length) {
+          const portalBounds = measureWindow(opening, area)
+          if (portalBounds && portalBounds.width > 0 && portalBounds.height > 0) {
+            const cat = spawnCat(nextId++, portalBounds, bounds, Math.random() * Math.PI * 2)
+            updated = [...updated, cat]
+            nextSpawn = elapsed + catSpawnInterval(elapsed)
+          }
+        }
+        if (updated !== current) publishCats(updated)
+      }
+
+      frame = requestAnimationFrame(animate)
+    }
+
+    frame = requestAnimationFrame(animate)
+    return () => cancelAnimationFrame(frame)
+  }, [desktop, portal])
+
+  function publishCats(next: Cat[]) {
+    cats.current = next
+    setVisibleCats(next)
+  }
+
+  function takeCat(event: PointerEvent<HTMLButtonElement>, id: number) {
+    if (event.button !== 0 || grab.current) return
+    const area = desktop.current?.getBoundingClientRect()
+    const cat = cats.current.find((item) => item.id === id)
+    if (!area || !cat) return
+
+    grab.current = {
+      id, pointer: event.pointerId,
+      offsetX: event.clientX - area.left - cat.x,
+      offsetY: event.clientY - area.top - cat.y,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setHeldCat(id)
+  }
+
+  function carryCat(event: PointerEvent<HTMLButtonElement>) {
+    const held = grab.current
+    const area = desktop.current
+    if (!held || event.pointerId !== held.pointer || !area) return
+    const bounds = area.getBoundingClientRect()
+    const position = keepCatOnDesktop({
+      x: event.clientX - bounds.left - held.offsetX,
+      y: event.clientY - bounds.top - held.offsetY,
+    }, bounds)
+    publishCats(cats.current.map((cat) => cat.id === held.id ? { ...cat, ...position } : cat))
+  }
+
+  function returnCat(id: number) {
+    if (!cats.current.some((cat) => cat.id === id)) return
+    publishCats(cats.current.filter((cat) => cat.id !== id))
+    onReturn()
+  }
+
+  function releaseCat(event: PointerEvent<HTMLButtonElement>) {
+    const held = grab.current
+    if (!held || held.pointer !== event.pointerId) return
+    grab.current = null
+    setHeldCat(null)
+
+    if (event.type !== 'pointerup') return
+    const surface = document.elementsFromPoint(event.clientX, event.clientY)
+      .find((element) => !layer.current?.contains(element))
+    if (surface && portal.current?.contains(surface)) returnCat(held.id)
+  }
+
+  return (
+    <div className="herding-cats-layer" ref={layer} style={{ zIndex: depth }}>
+      {visibleCats.map((cat) => (
+        <button key={cat.id} type="button" className="herding-cat" data-coat={cat.coat} data-held={heldCat === cat.id || undefined}
+          aria-label={`Return ${coatLabels[cat.coat].toLowerCase()} cat to portal`}
+          style={{ width: catSize, height: catSize, transform: `translate3d(${cat.x - catSize / 2}px, ${cat.y - catSize / 2}px, 0)` }}
+          onPointerDown={(event) => takeCat(event, cat.id)} onPointerMove={carryCat}
+          onPointerUp={releaseCat} onPointerCancel={releaseCat} onLostPointerCapture={releaseCat}
+          onClick={(event) => {
+            if (event.detail === 0 && !grab.current && portal.current?.getClientRects().length) returnCat(cat.id)
+          }}>
+          <span className="herding-cat-direction" data-left={cat.vx < 0 || undefined}>
+            <img src={`/herding-cats/${cat.coat}-${heldCat === cat.id ? 'held' : 'run'}.png`} alt="" draggable={false} />
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}

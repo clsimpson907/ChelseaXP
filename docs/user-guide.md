@@ -9,12 +9,12 @@ I built ChelseaXP to feel like a computer from 2006. Start with **About Me**, lo
 **About Me** opens when you arrive. Use **Start** in the lower-left corner to open My Documents, My Computer, Control Panel, Help and Support, Search, or Run.
 
 - Click a desktop shortcut once to highlight it. Double-click it, or press **Enter** while it has focus, to open it.
-- Drag a window by its title bar to move it. Drag an edge or corner to resize it. The title-bar buttons minimize, maximize or restore, and close the window.
+- Drag a window or dialog by its title bar to move it. Drag a desktop window’s edge or corner to resize it. The title-bar buttons minimize, maximize or restore, and close desktop windows.
 - Click a taskbar button to bring its window forward. Click the active window’s button to minimize it. Each open desktop window has its own button.
 - Explorer’s title and icon follow the folder you open. Its taskbar button follows along too.
 - When a toolbar runs out of room, its commands move into the **»** menu. Widen the window to bring them back. Explorer’s task sidebar may also hide in a narrow window.
 
-The desktop starts with About Me, LinkedIn, and Recycle Bin. Folders and movable items that you put in Explorer’s Desktop folder appear there during your visit.
+The desktop starts with About Me, LinkedIn, Herding Cats, and Recycle Bin. Folders and movable items that you put in Explorer’s Desktop folder appear there during your visit.
 
 ## Using a phone
 
@@ -113,12 +113,17 @@ Restore or empty actions on published complaints briefly hide them from your vie
 On desktop, open **My Documents → Downloads → forkbomb.exe**. It starts with one meme window. Each surviving window creates another after a fresh delay between **0.85 and 1.15 seconds**.
 
 - Use a window’s red **X** to close it and stop its spawn timer. Copies it already made keep going.
+- Drag a pop-up by its title bar to move it.
 - **Minimize** puts the window in the restore strip. It continues making copies while minimized.
 - **Maximize** fills the ChelseaXP screen. New windows can appear above it. **Restore** returns it to its earlier size.
 - Close every window to return to Explorer. If the pile reaches its limit, the ChelseaXP blue screen appears.
 - Press a key, click, or tap the blue screen to continue. Escape during the game closes the simulation.
 
 The pop-ups live inside the page. Their count is capped. The operating system has suffered enough.
+
+## Opening the Herding Cats portal
+
+On desktop, double-click **Herding Cats** and select **Start Game**. Cats spill out of the black portal window and run across the desktop. Drag a cat back into the portal for one point. With a cat focused, press **Enter** or **Space** to return it. Close the portal with the red **X** to see your final score. Choose **Cancel** in the intro to return to the desktop.
 
 ## Using Control Panel
 

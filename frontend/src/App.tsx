@@ -5,6 +5,8 @@ import { rememberRunEntry, type RunTarget } from './runEntries'
 import ExplorerItemDialog from './ExplorerItemDialog'
 import BlueScreen from './BlueScreen'
 import ForkBomb from './ForkBomb'
+import { HerdingCatsIntro, HerdingCatsScore } from './HerdingCatsDialogs'
+import HerdingCatsRound from './HerdingCatsRound'
 import { dragItem, dropItem } from './explorerDrag'
 import { deleteConfirmationIcon, favoriteShortcutId, favoriteTargetId, getDragActions, getFavoriteTarget, moveItem, recycleFolder, restoreFolder, touchFolderPath, type ExplorerFavorites, type FolderState, type SessionFile } from './recycleFolders'
 import { reviewReturnKey } from './ComplaintReview'
@@ -36,6 +38,9 @@ const shortcuts = [
 const pictureViewer = {
   id: 'picture-viewer', label: 'Picture and Fax Viewer', icon: '/icons/picture-and-fax-viewer.png',
 } as const
+const herdingCats = {
+  id: 'herding-cats', label: 'Herding Cats', icon: '/icons/start-paw.svg',
+} as const
 
 const apps = [
   ...shortcuts,
@@ -43,12 +48,13 @@ const apps = [
   { id: 'help', label: 'Help and Support Center', icon: '/icons/help-and-support.png' },
   { id: 'notepad', label: 'Credits.txt - Notepad', icon: '/icons/document.png' },
   pictureViewer,
+  herdingCats,
 ] as const
 
 type AppId = (typeof apps)[number]['id']
 
 function isDesktopOnlyApp(id: string) {
-  return id === 'computer' || id === 'documents' || id === pictureViewer.id
+  return id === 'computer' || id === 'documents' || id === pictureViewer.id || id === herdingCats.id
 }
 type WindowEntry = {
   id: AppId
@@ -79,6 +85,7 @@ const initialFiles: SessionFile[] = [
   { id: 'forkbomb', name: 'forkbomb.exe', icon: 'application-window', parent: 'downloads', type: 'Application', modifiedAt: premadeModifiedAt },
   { id: 'about', name: shortcuts[0].label, icon: shortcuts[0].icon, parent: 'desktop', type: 'Portfolio page', modifiedAt: premadeModifiedAt },
   { id: 'linkedin', name: 'LinkedIn', icon: '/icons/linkedin.png', parent: 'desktop', type: 'Internet link', modifiedAt: premadeModifiedAt },
+  { id: herdingCats.id, name: herdingCats.label, icon: herdingCats.icon, parent: 'desktop', type: 'Shortcut', modifiedAt: premadeModifiedAt },
   { id: 'credits', name: 'Credits.txt', icon: 'document', parent: 'documents', type: 'Text document', modifiedAt: premadeModifiedAt },
   ...pictureFiles,
   ...systemFiles,
@@ -176,6 +183,8 @@ function AppContent({ entry, selection, setSelection, setCaption, open, close, a
         openHelp={() => open('help')} openControlPanel={() => open('control')} />
     case 'notepad':
       return <pre className="notepad-text">{entry.document ?? credits}</pre>
+    case 'herding-cats':
+      return null
     case 'picture-viewer':
       return entry.picture && <PictureViewer photos={entry.picture.photos} initialIndex={entry.picture.initialIndex}
         active={active} onPhotoChange={(name) => updateCaption(`${name} - ${pictureViewer.label}`)} />
@@ -344,9 +353,12 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
   const [recentRunEntries, setRecentRunEntries] = useState<string[]>([])
   const [recentRunDocuments, setRecentRunDocuments] = useState<string[]>([])
   const [forkBombOpen, setForkBombOpen] = useState(false)
+  const [herdingCatsDialog, setHerdingCatsDialog] = useState<'intro' | 'score' | null>(null)
+  const [herdingCatsScore, setHerdingCatsScore] = useState(0)
   const [explorerSelection, setExplorerSelection] = useState<{ owner: string; id: string } | null>(null)
   const [selectedShortcut, setSelectedShortcut] = useState<string | null>(null)
   const desktop = useRef<HTMLElement>(null)
+  const catPortal = useRef<HTMLDivElement>(null)
   const startButton = useRef<HTMLButtonElement>(null)
   const phoneStartButton = useRef<HTMLButtonElement>(null)
   const startProfileButton = useRef<HTMLButtonElement>(null)
@@ -376,6 +388,7 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
   }, [isPhone])
 
   const availableWindows = isPhone ? windows.filter(({ id }) => !isDesktopOnlyApp(id)) : windows
+  const portalWindow = availableWindows.find(({ id }) => id === herdingCats.id)
   const active = availableWindows.findLast((entry) => !entry.minimized)?.instance
   const phoneApp = isPhone && !phoneHome ? active : undefined
 
@@ -490,6 +503,10 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
   function close(instance: number) {
     const closing = windows.find((entry) => entry.instance === instance)
     setWindows((entries) => entries.filter((entry) => entry.instance !== instance))
+    if (closing?.id === herdingCats.id) {
+      setHerdingCatsDialog('score')
+      return
+    }
     if (isPhone) {
       setPhoneHome(true)
       setPhonePage('today')
@@ -531,6 +548,15 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
     else open(id)
   }
 
+  function dismissHerdingCatsDialog() {
+    setHerdingCatsDialog(null)
+    requestAnimationFrame(() => {
+      const shortcut = desktop.current?.querySelector<HTMLButtonElement>(`[data-app="${herdingCats.id}"]`)
+      const focusTarget = shortcut ?? startButton.current
+      focusTarget?.focus({ preventScroll: true })
+    })
+  }
+
   function openFile(id: SessionFile['id'], returnTo?: number, openedFrom?: FolderId) {
     const file = sessionFiles.find((item) => item.id === id)
     if (!file) return
@@ -540,6 +566,12 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
     else if (id === 'forkbomb') setForkBombOpen(true)
     else if (id === 'about' || id === 'linkedin') launchShortcut(id)
     else if (!isPhone) {
+      if (id === herdingCats.id) {
+        const portal = windows.find((entry) => entry.id === herdingCats.id)
+        if (portal) restore(portal)
+        else setHerdingCatsDialog('intro')
+        return
+      }
       if (file.textContent !== undefined) {
         showWindow({
           id: 'notepad',
@@ -583,7 +615,8 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
       ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && !isDesktopOnlyApp(id))
         .map(({ id, label, icon }) => ({ name: id === 'complaints' ? 'Complaints.exe' : label, kind: id === 'complaints' ? 'program' as const : 'file' as const, icon, open: () => open(id) })),
       ...fileSystem.entries.filter(({ id, parent, imageSrc, openable }) =>
-        (!parent || fileSystem.canSeeContents(parent)) && !imageSrc && openable !== false && !['birby', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
+        (!parent || fileSystem.canSeeContents(parent)) && !imageSrc && openable !== false &&
+        !['birby', 'recycle', 'published-complaints', herdingCats.id].includes(id)).map((entry) => ({
         name: entry.name, path: entry.path, location: entry.folder, parent: fileSystem.listedParent(entry),
         kind: entry.folder ? 'folder' as const : entry.type === 'Application' ? 'program' as const : 'file' as const,
         icon: entry.icon, open: () => openVirtualEntry(entry),
@@ -635,6 +668,12 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
           target.open()
         }} />}
       {forkBombOpen && <ForkBomb onContinue={() => setForkBombOpen(false)} />}
+      {!isPhone && herdingCatsDialog === 'intro' && <HerdingCatsIntro onClose={dismissHerdingCatsDialog} onStart={() => {
+        setHerdingCatsDialog(null)
+        setHerdingCatsScore(0)
+        open(herdingCats.id)
+      }} />}
+      {!isPhone && herdingCatsDialog === 'score' && <HerdingCatsScore score={herdingCatsScore} onClose={dismissHerdingCatsDialog} />}
       {brokenShortcut && <BlueScreen
         message="An error has occurred. The shortcut could not be opened."
         explanation={`“${brokenShortcut}” points to an item that is no longer available.`}
@@ -718,7 +757,7 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
 
           return (
             <DesktopWindow key={instance} instance={instance} id={app.id} title={entry.caption ?? app.label} icon={entry.icon ?? app.icon}
-              desktop={desktop} depth={depth} active={foreground} hidden={hidden}
+              desktop={desktop} bodyRef={app.id === herdingCats.id ? catPortal : undefined} depth={depth} active={foreground} hidden={hidden}
               onActivate={() => activate(instance)} onMinimize={() => minimize(instance)} onClose={() => close(instance)}>
               <AppContent entry={entry} explorerAvailable={!isPhone} fileSystem={fileSystem} setContentsVisible={setContentsVisible} selection={explorerSelection?.owner === selectionOwner ? explorerSelection.id : null}
                 setSelection={(id) => setExplorerSelection((current) => {
@@ -730,6 +769,8 @@ function DesktopSession({ crash }: { crash: (cause: SystemFolderCrash) => void }
             </DesktopWindow>
           )
         })}
+        {portalWindow && <HerdingCatsRound key={portalWindow.instance} desktop={desktop} portal={catPortal}
+          depth={availableWindows.length + 1} onReturn={() => setHerdingCatsScore((score) => score + 1)} />}
         {isPhone && phoneApp === undefined && phonePage === 'calendar' && <PhoneCalendar />}
         <footer className="phone-softkeys" id="phone-softkeys">
           {phoneApp !== undefined ? (

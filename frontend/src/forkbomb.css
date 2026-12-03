@@ -20,12 +20,12 @@
 }
 
 .forkbomb-popup { position: absolute; }
+.forkbomb-popup[hidden] { display: none; }
 
 .forkbomb-popup .title-bar {
   min-height: 0;
   height: 30px;
   padding-block: 1px;
-  cursor: default;
 }
 
 .forkbomb-popup img {
@@ -43,6 +43,7 @@
 }
 
 .forkbomb-popup[data-maximized] img { object-fit: contain; }
+.forkbomb-popup[data-maximized] .title-bar { cursor: default; }
 
 .forkbomb-restore-strip {
   position: absolute;

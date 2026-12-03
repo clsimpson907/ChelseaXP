@@ -1,7 +1,7 @@
 import { fixedLocations, type FolderId, type LocationId, type SessionFolder } from './explorerLocations'
 
 export type SessionFile = {
-  id: 'credits' | 'about' | 'linkedin' | 'forkbomb' | `picture-${string}` | `system-${string}`
+  id: 'credits' | 'about' | 'linkedin' | 'forkbomb' | 'herding-cats' | `picture-${string}` | `system-${string}`
   name: string
   parent: FolderId
   icon: string

@@ -1,20 +1,20 @@
 import WindowTitleBar from './WindowTitleBar'
 import WindowControls from './WindowControls'
+import { clamp, measureWindow, moveWindow, useWindowDrag, type WindowBounds } from './useWindowDrag'
 import { useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
+import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 
-type WindowBounds = { x: number; y: number; width: number; height: number }
 const standardMinWidth = 360
 const explorerMinWidth = 136
 const resizeEdges = ['n', 'e', 's', 'w', 'nw', 'ne', 'sw'] as const
 type ResizeEdge = (typeof resizeEdges)[number] | 'se'
-type Interaction = { kind: 'move' | ResizeEdge; pointer: number; x: number; y: number; bounds: WindowBounds }
 type Props = {
   id: string
   instance: number
   title: string
   icon: string
   desktop: RefObject<HTMLElement | null>
+  bodyRef?: RefObject<HTMLDivElement | null>
   depth: number
   active: boolean
   hidden: boolean
@@ -24,24 +24,26 @@ type Props = {
   onClose: () => void
 }
 
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.max(minimum, Math.min(value, maximum))
-}
-
 export default function DesktopWindow({
-  id, instance, title, icon, desktop, depth, active, hidden, children, onActivate, onMinimize, onClose,
+  id, instance, title, icon, desktop, bodyRef, depth, active, hidden, children, onActivate, onMinimize, onClose,
 }: Props) {
   const isExplorerWindow = id === 'computer' || id === 'documents' || id === 'control'
   const panel = useRef<HTMLElement>(null)
-  const interaction = useRef<Interaction | null>(null)
   const [bounds, setBounds] = useState<WindowBounds | null>(null)
   const [maximized, setMaximized] = useState(false)
+  const { begin, update, end } = useWindowDrag<'move' | ResizeEdge>({
+    measure,
+    canStart: () => !maximized && !panel.current?.querySelector('.xp-progress'),
+    onDrag: (action, start, dx, dy) => {
+      const workspace = desktop.current
+      if (!workspace) return
+      if (action === 'move') setBounds({ ...start, ...moveWindow(start, dx, dy, workspace) })
+      else resize(start, dx, dy, action)
+    },
+  })
 
   function measure(): WindowBounds | undefined {
-    const workspace = desktop.current?.getBoundingClientRect()
-    const current = panel.current?.getBoundingClientRect()
-    if (!workspace || !current) return
-    return { x: current.left - workspace.left, y: current.top - workspace.top, width: current.width, height: current.height }
+    return measureWindow(panel.current, desktop.current)
   }
 
   function resize(start: WindowBounds, dx: number, dy: number, edge: ResizeEdge) {
@@ -68,38 +70,6 @@ export default function DesktopWindow({
       width,
       height,
     })
-  }
-
-  function begin(event: PointerEvent<HTMLElement>, kind: Interaction['kind']) {
-    if (event.button !== 0 || (kind === 'move' && (event.target as HTMLElement).closest('button'))) return
-    if (maximized || interaction.current || panel.current?.querySelector('.xp-progress')) return
-    const start = measure()
-    if (!start) return
-
-    interaction.current = { kind, pointer: event.pointerId, x: event.clientX, y: event.clientY, bounds: start }
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function update(event: PointerEvent<HTMLElement>) {
-    const start = interaction.current
-    const workspace = desktop.current
-    if (!start || start.pointer !== event.pointerId || !workspace) return
-
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
-    if (start.kind !== 'move') {
-      resize(start.bounds, dx, dy, start.kind)
-    } else {
-      setBounds({
-        ...start.bounds,
-        x: clamp(start.bounds.x + dx, 0, workspace.clientWidth - start.bounds.width),
-        y: clamp(start.bounds.y + dy, 0, workspace.clientHeight - start.bounds.height),
-      })
-    }
-  }
-
-  function end(event: PointerEvent<HTMLElement>) {
-    if (interaction.current?.pointer === event.pointerId) interaction.current = null
   }
 
   function resizeWithKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
@@ -143,7 +113,7 @@ export default function DesktopWindow({
         <WindowControls title={title} maximized={maximized} onMinimize={onMinimize}
           onToggleMaximize={() => setMaximized(!maximized)} onClose={onClose} />
       </WindowTitleBar>
-      <div className={`window-body${id === 'about' ? ' window-body--profile' : isExplorerWindow ? ' window-body--explorer' : id === 'help' ? ' window-body--help' : ''}`}>
+      <div ref={bodyRef} className={`window-body${id === 'about' ? ' window-body--profile' : isExplorerWindow ? ' window-body--explorer' : id === 'help' ? ' window-body--help' : ''}`}>
         {children}
       </div>
       {resizeEdges.map((edge) => (
