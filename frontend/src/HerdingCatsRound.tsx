@@ -3,15 +3,18 @@ import { measureWindow } from './useWindowDrag'
 import { catSize, catSpeed, catSpawnInterval, firstSpawnDelay, keepCatOnDesktop, maxCats, spawnCat, stepCats, type Cat } from './herdingCatsMotion'
 import { catTargets } from './herdingCatsTargets'
 import type { WindowMovement } from './DesktopWindow'
+import type { SystemRoute } from './herdingCatsNavigation'
+import { useSoundControls } from './siteSounds'
 
 type Grab = { id: number; pointer: number; offsetX: number; offsetY: number }
 const coatLabels = { 'brown-tabby': 'Brown tabby', calico: 'Calico', tuxedo: 'Tuxedo' } as const
 
-export default function HerdingCatsRound({ desktop, portal, portalMovement, depth, onReturn, onShred, onCloseWindow }: {
+export default function HerdingCatsRound({ desktop, portal, portalMovement, explorerMovements, systemRoute, onReturn, onShred, onCloseWindow }: {
   desktop: RefObject<HTMLElement | null>
   portal: RefObject<HTMLDivElement | null>
   portalMovement: RefObject<WindowMovement | null>
-  depth: number
+  explorerMovements: RefObject<Map<number, WindowMovement>>
+  systemRoute?: SystemRoute
   onReturn: () => void
   onShred: (ids: string[]) => void
   onCloseWindow: (instance: number) => void
@@ -21,8 +24,15 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, dept
   const grab = useRef<Grab | null>(null)
   const [visibleCats, setVisibleCats] = useState<Cat[]>([])
   const [heldCat, setHeldCat] = useState<number | null>(null)
+  const { playSound } = useSoundControls()
   const finishShredding = useEffectEvent(onShred)
   const closeWindow = useEffectEvent(onCloseWindow)
+  const getSystemRoute = useEffectEvent(() => systemRoute)
+  const navigate = useEffectEvent((control: HTMLButtonElement) => {
+    if (!control.isConnected || control.disabled) return
+    control.click()
+    if (control.dataset.catNav === 'start' || control.dataset.catNav?.startsWith('reveal-')) playSound('explore')
+  })
 
   useEffect(() => {
     const startedAt = performance.now()
@@ -44,7 +54,8 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, dept
         let updated = current
         if (current.length) {
           const movement = portalMovement.current
-          const targets = catTargets(area, portal.current, layer.current, movement?.canMove() ? movement.minimumSize : undefined)
+          const targets = catTargets(area, portal.current, layer.current, movement?.canMove() ? movement.minimumSize : undefined,
+            explorerMovements.current, getSystemRoute())
           for (const id of pendingRemoval) {
             if (!targets.some((target) => target.id === id)) pendingRemoval.delete(id)
           }
@@ -60,9 +71,11 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, dept
           for (const { id, action } of step.windowActions) {
             if (action.type === 'push') movement?.moveBy(action.dx, action.dy)
             else if (action.type === 'resize') movement?.resizeBy(action.edge, action.dx, action.dy)
+            else if (action.type === 'expand') explorerMovements.current.get(action.instance)?.resizeBy(action.edge, action.dx, action.dy)
             else {
               pendingRemoval.add(id)
-              closeWindow(action.instance)
+              if (action.type === 'navigate') navigate(action.control)
+              else closeWindow(action.instance)
             }
           }
         }
@@ -83,7 +96,7 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, dept
 
     frame = requestAnimationFrame(animate)
     return () => cancelAnimationFrame(frame)
-  }, [desktop, portal, portalMovement])
+  }, [desktop, portal, portalMovement, explorerMovements])
 
   function publishCats(next: Cat[]) {
     cats.current = next
@@ -137,7 +150,7 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, dept
   }
 
   return (
-    <div className="herding-cats-layer" ref={layer} style={{ zIndex: depth }}>
+    <div className="herding-cats-layer" ref={layer}>
       {visibleCats.map((cat) => (
         <button key={cat.id} type="button" className="herding-cat" data-coat={cat.coat} data-held={heldCat === cat.id || undefined}
           data-shredding={cat.work?.finishAt !== undefined ? cat.work.target : undefined}

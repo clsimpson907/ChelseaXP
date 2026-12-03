@@ -2,7 +2,7 @@ import WindowTitleBar from './WindowTitleBar'
 import WindowControls from './WindowControls'
 import { clamp, measureWindow, moveWindow, useWindowDrag, type WindowBounds } from './useWindowDrag'
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode, RefObject } from 'react'
+import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 
 const standardMinWidth = 360
 const explorerMinWidth = 136
@@ -22,7 +22,7 @@ type Props = {
   icon: string
   desktop: RefObject<HTMLElement | null>
   bodyRef?: RefObject<HTMLDivElement | null>
-  movementRef?: RefObject<WindowMovement | null>
+  movementRef?: Ref<WindowMovement>
   depth: number
   active: boolean
   hidden: boolean

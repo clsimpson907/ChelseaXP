@@ -1,16 +1,26 @@
-import { portalPushOffset, portalResizeOffset, type CatTarget } from './herdingCatsMotion'
+import { explorerExpansionOffsets, portalPushOffset, portalResizeOffset, type CatTarget } from './herdingCatsMotion'
+import { systemNavigationControl, type SystemRoute } from './herdingCatsNavigation'
 import { measureWindow } from './useWindowDrag'
 import type { WindowMovement } from './DesktopWindow'
 
 const windowSelector = '.app-window[data-window-instance]'
 
 export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLayer: HTMLElement | null,
-  portalMinimumSize: WindowMovement['minimumSize'] | undefined): CatTarget[] {
+  portalMinimumSize: WindowMovement['minimumSize'] | undefined, explorerMovements: ReadonlyMap<number, WindowMovement>,
+  systemRoute?: SystemRoute): CatTarget[] {
   const bounds = area.getBoundingClientRect()
   const portalWindow = portal?.closest(windowSelector)
   const windowsWithFiles = new Set<Element>()
+  const windowsWithItems = new Set<Element>()
+  const clippedItems: { id: string; control: HTMLElement; icon: Element; forFolder: boolean }[] = []
 
-  function inspect(control: HTMLElement, icon: Element = control) {
+  function surfacesAt(x: number, y: number) {
+    // The menu's click-away layer is transparent. Only the menu itself can cover a target.
+    return document.elementsFromPoint(x, y)
+      .filter((element) => !catLayer?.contains(element) && !element.matches('.menu-dismiss'))
+  }
+
+  function inspect(control: HTMLElement, icon: Element = control, inTaskbar = false) {
     const rect = icon.getBoundingClientRect()
     if (!rect.width || !rect.height) return {}
 
@@ -20,9 +30,9 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
     for (const [horizontal, vertical] of [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]]) {
       const x = rect.left + rect.width * horizontal
       const y = rect.top + rect.height * vertical
-      if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) continue
+      if (x < bounds.left || x >= bounds.right || y < bounds.top || (!inTaskbar && y >= bounds.bottom)) continue
 
-      const stack = document.elementsFromPoint(x, y).filter((element) => !catLayer?.contains(element))
+      const stack = surfacesAt(x, y)
       const top = stack[0]
       if (!top) continue
       if (control.contains(top)) return { point: { x: x - bounds.left, y: y - bounds.top } }
@@ -49,10 +59,64 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
         targets.push({ id, ...point, surface: control, forFolder })
         visible.add(id)
         const window = control.closest(windowSelector)
-        if (window) windowsWithTargets.add(window)
+        if (window) {
+          windowsWithTargets.add(window)
+          windowsWithItems.add(window)
+        }
       } else if (blocker) blocked.push({ id, window: blocker, icon })
+      else if (control.closest('.explorer-files')) clippedItems.push({ id, control, icon, forFolder })
     }
 
+    addBlockerTargets(targets, blocked.filter(({ id }) => !visible.has(id)), windowsWithTargets, { forFolder })
+    return targets
+  }
+
+  function expansionTargets(items: CatTarget[]) {
+    const exposed = new Set(items.filter(({ windowAction }) => !windowAction).map(({ id }) => id))
+    const choices = new Map<number, { amount: number; target: CatTarget }>()
+    const desktop = { width: area.clientWidth, height: area.clientHeight }
+
+    for (const { id, control, icon, forFolder } of clippedItems) {
+      if (exposed.has(id)) continue
+      const window = control.closest<HTMLElement>(windowSelector)
+      const scrollbox = control.closest<HTMLElement>('.explorer-items[data-view="Filmstrip"]') ?? control.closest<HTMLElement>('.explorer-files')
+      if (!window || !scrollbox || !icon.getClientRects().length) continue
+      const instance = Number(window.dataset.windowInstance)
+      if (!explorerMovements.get(instance)?.canMove()) continue
+
+      const windowBounds = measureWindow(window, area)!
+      const scrollBounds = measureWindow(scrollbox, area)!
+      const iconBounds = measureWindow(icon, area)!
+      const viewport = {
+        x: scrollBounds.x + scrollbox.clientLeft, y: scrollBounds.y + scrollbox.clientTop,
+        width: scrollbox.clientWidth, height: scrollbox.clientHeight,
+      }
+      const center = { x: iconBounds.x + iconBounds.width / 2, y: iconBounds.y + iconBounds.height / 2 }
+      for (const offset of explorerExpansionOffsets(windowBounds, viewport, center, desktop)) {
+        const amount = Math.abs(offset.dx) + Math.abs(offset.dy)
+        const previous = choices.get(instance)
+        if (previous && (forFolder && !previous.target.forFolder ||
+          forFolder === previous.target.forFolder && amount >= previous.amount)) continue
+        const x = bounds.left + center.x + Math.min(0, offset.dx)
+        const y = bounds.top + center.y + Math.min(0, offset.dy)
+        const [front] = surfacesAt(x, y)
+        if (!front || !area.contains(front)) continue
+        const frontWindow = front.closest<HTMLElement>(windowSelector)
+        if (frontWindow && Number(frontWindow.style.zIndex) > Number(window.style.zIndex)) continue
+
+        const edge = window.querySelector<HTMLElement>(`:scope > .window-resize-edge[data-edge="${offset.edge}"]`)
+        if (!edge) continue
+        const { point } = inspect(edge)
+        if (!point) continue
+        choices.set(instance, { amount, target: { id: `expand-window-${instance}`, ...point, surface: edge, forFolder,
+          windowAction: { type: 'expand', instance, ...offset } } })
+      }
+    }
+    return [...choices.values()].map(({ target }) => target)
+  }
+
+  function addBlockerTargets(targets: CatTarget[], blocked: { window: Element; icon: Element }[],
+    windowsWithTargets: Set<Element>, priority: Pick<CatTarget, 'forFolder' | 'forNavigation'>) {
     const checkedWindows = new Set<Element>()
     let portalActionAdded = false
     function addWindowTarget(window: Element, covered: Element) {
@@ -78,7 +142,7 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
         if (!control) return
         const { point, blocker } = inspect(control)
         if (point) {
-          targets.push({ id: `${action.type}-portal`, ...point, surface: control, forFolder, windowAction: action })
+          targets.push({ id: `${action.type}-portal`, ...point, surface: control, ...priority, windowAction: action })
           portalActionAdded = true
         } else if (blocker) addWindowTarget(blocker, control)
         return
@@ -92,16 +156,25 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
       const { point, blocker } = inspect(button)
       if (point) {
         const instance = Number((window as HTMLElement).dataset.windowInstance)
-        targets.push({ id: `window-${instance}`, ...point, surface: button, forFolder, windowAction: { type: 'close', instance } })
+        targets.push({ id: `window-${instance}`, ...point, surface: button, ...priority, windowAction: { type: 'close', instance } })
       } else if (blocker) addWindowTarget(blocker, button)
     }
 
-    for (const item of blocked) {
-      if (!visible.has(item.id)) addWindowTarget(item.window, item.icon)
-    }
-    return targets
+    for (const { window, icon } of blocked) addWindowTarget(window, icon)
   }
 
-  const files = collectTargets('.shortcuts > [data-desktop-file], [data-explorer-file]', false)
-  return [...files, ...collectTargets('[data-cat-folder]', true)]
+  const items = [
+    ...collectTargets('.shortcuts > [data-desktop-file], [data-explorer-file]', false),
+    ...collectTargets('[data-cat-folder]', true),
+  ]
+  const targets = [...items, ...expansionTargets(items)]
+  const control = systemRoute ? systemNavigationControl(area, systemRoute) : undefined
+  if (control && !control.disabled) {
+    const { point, blocker } = inspect(control, control, Boolean(control.closest('.taskbar')))
+    if (point) {
+      targets.push({ id: `navigate-${control.dataset.catNav ?? control.id}`, ...point, surface: control, forNavigation: true,
+        windowAction: { type: 'navigate', control } })
+    } else if (blocker) addBlockerTargets(targets, [{ window: blocker, icon: control }], windowsWithItems, { forNavigation: true })
+  }
+  return targets
 }

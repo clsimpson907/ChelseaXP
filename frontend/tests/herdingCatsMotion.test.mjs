@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { catSize, catSpeed, catSpawnInterval, catShredDuration, keepCatOnDesktop, moveCat, portalPushOffset, portalResizeOffset, spawnCat, stepCats } from '../src/herdingCatsMotion.ts'
+import { catSize, catSpeed, catSpawnInterval, catShredDuration, explorerExpansionOffsets, keepCatOnDesktop, moveCat, portalPushOffset, portalResizeOffset, spawnCat, stepCats } from '../src/herdingCatsMotion.ts'
 import { createRecoveryLog, shredVirtualItems } from '../src/recycleFolders.ts'
 
 const desktop = { width: 900, height: 600 }
@@ -72,6 +72,67 @@ test('a cat still prioritizes clearing the way to an unclaimed file over startin
   const blocker = { id: 'window-1', x: 200, y: 50, windowAction: { type: 'close', instance: 1 } }
   const step = stepCats([cat], { targets: [folder, blocker], elapsed: 0, distance: 2, area: desktop })
   assert.equal(step.cats[0].work.target, blocker.id)
+})
+
+test('after another cat claims the visible file, expanding Explorer takes priority over a folder', () => {
+  const file = { id: 'credits', x: 160, y: 50 }
+  const folder = { id: 'folder-test', x: 48, y: 50, forFolder: true }
+  const expand = { id: 'expand-window-2', x: 48, y: 130, windowAction: { type: 'expand', instance: 2, edge: 's', dx: 0, dy: 35 } }
+  const cats = [
+    { id: 0, coat: 'brown-tabby', x: 160, y: 50, vx: 1, vy: 0 },
+    { id: 1, coat: 'calico', x: 48, y: 50, vx: 1, vy: 0 },
+    { id: 2, coat: 'tuxedo', x: 48, y: 50, vx: 1, vy: 0 },
+  ]
+  const step = stepCats(cats, { targets: [folder, expand, file], elapsed: 0, distance: 3, area: desktop })
+  assert.deepEqual(step.cats.map((cat) => cat.work.target), [file.id, expand.id, folder.id])
+})
+
+test('one cat expands Explorer for a folder while another heads for the system route', () => {
+  const folder = { id: 'folder-test', x: 48, y: 50, forFolder: true }
+  const expand = { id: 'expand-window-2', x: 48, y: 130, forFolder: true,
+    windowAction: { type: 'expand', instance: 2, edge: 's', dx: 0, dy: 35 } }
+  const control = {}
+  const navigate = { id: 'navigate-start', x: 48, y: 570, forNavigation: true, windowAction: { type: 'navigate', control } }
+  const cats = [
+    { id: 0, coat: 'brown-tabby', x: 48, y: 50, vx: 1, vy: 0, work: { target: folder.id, finishAt: 3000 } },
+    { id: 1, coat: 'calico', x: 48, y: 570, vx: 1, vy: 0 },
+    { id: 2, coat: 'tuxedo', x: 48, y: 50, vx: 1, vy: 0 },
+  ]
+  const step = stepCats(cats, { targets: [navigate, expand, folder], elapsed: 0, distance: 2, area: desktop })
+  assert.deepEqual(step.cats.map((cat) => cat.work.target), [folder.id, expand.id, navigate.id])
+  assert.equal(step.cats[0].work.finishAt, 3000)
+  const withoutExpansion = stepCats(cats.slice(0, 2), { targets: [navigate, folder], elapsed: 0, distance: 2, area: desktop })
+  assert.deepEqual(withoutExpansion.cats.map((cat) => cat.work.target), [folder.id, navigate.id])
+})
+
+test('Explorer grows only along edges with room to expose more of the current scroll viewport', () => {
+  const window = { x: 100, y: 250, width: 760, height: 350 }
+  const viewport = { x: 300, y: 325, width: 554, height: 270 }
+  assert.deepEqual(explorerExpansionOffsets(window, viewport, { x: 400, y: 622 }, desktop), [{ edge: 'n', dx: 0, dy: -28 }])
+  assert.deepEqual(explorerExpansionOffsets(window, viewport, { x: 880, y: 400 }, desktop), [
+    { edge: 'e', dx: 27, dy: 0 }, { edge: 'w', dx: -27, dy: 0 },
+  ])
+  assert.deepEqual(explorerExpansionOffsets(window, viewport, { x: 400, y: 300 }, desktop), [])
+  assert.deepEqual(explorerExpansionOffsets(window, viewport, { x: 400, y: 900 }, desktop), [])
+})
+
+test('one idle cat navigates while another shreds a file, and a replaced control starts a fresh action', () => {
+  const control = {}
+  const navigation = { id: 'navigate-open-drive', x: 48, y: 55, surface: control, forNavigation: true,
+    windowAction: { type: 'navigate', control } }
+  const file = { id: 'credits', x: 150, y: 50 }
+  const cats = [
+    { id: 0, coat: 'brown-tabby', x: 150, y: 50, vx: 1, vy: 0 },
+    { id: 1, coat: 'calico', x: 48, y: 55, vx: 1, vy: 0 },
+    { id: 2, coat: 'tuxedo', x: 48, y: 55, vx: 1, vy: 0 },
+  ]
+  const step = (current, targets, elapsed, heldCat) => stepCats(current, { targets, elapsed, distance: 3, area: desktop, heldCat })
+  const active = step(cats, [navigation, file], 0)
+  assert.deepEqual(active.cats.map((cat) => cat.work?.target), [file.id, navigation.id, undefined])
+  assert.deepEqual(step(active.cats.slice(0, 2), [navigation, file], 350, cats[1].id).windowActions, [])
+  const replacement = { ...navigation, surface: {} }
+  assert.deepEqual(step(active.cats, [replacement, file], 350).windowActions, [])
+  assert.deepEqual(step(active.cats, [navigation, file], 350).windowActions, [{ id: navigation.id, action: navigation.windowAction }])
 })
 
 test('a moved or missing target aborts a nearly finished shred', () => {

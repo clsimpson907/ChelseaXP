@@ -359,6 +359,7 @@ function DesktopSession() {
   const desktop = useRef<HTMLElement>(null)
   const catPortal = useRef<HTMLDivElement>(null)
   const catPortalMovement = useRef<WindowMovement>(null)
+  const explorerMovements = useRef(new Map<number, WindowMovement>())
   const startButton = useRef<HTMLButtonElement>(null)
   const phoneStartButton = useRef<HTMLButtonElement>(null)
   const startProfileButton = useRef<HTMLButtonElement>(null)
@@ -664,6 +665,8 @@ function DesktopSession() {
     open: () => openVirtualEntry(entry),
   }))
   const shreddableFolders = shreddableFolderIds(sessionFolders)
+  const systemItemsRemain = sessionFiles.some(({ parent }) => parent === 'chelseaxp-system') ||
+    sessionFolders.some(({ id, parent }) => parent === 'chelseaxp-system' && shreddableFolders.has(id))
 
   return (
     <div className={`shell${phoneApp !== undefined ? ' shell--app-open' : ''}`} onPointerDown={(event) => {
@@ -779,7 +782,8 @@ function DesktopSession() {
           .sort((first, second) => first.entry.instance - second.entry.instance).map(({ entry, depth }) => {
           const app = apps.find(({ id }) => id === entry.id)!
           const { instance } = entry
-            const isPortal = app.id === herdingCats.id
+          const isPortal = app.id === herdingCats.id
+          const isExplorer = app.id === 'computer' || app.id === 'documents'
           const hidden = entry.minimized || (isPhone && phoneApp !== instance)
           const foreground = !hidden && active === instance
           const selectionOwner = `${instance}:${entry.navigation ?? 0}`
@@ -787,7 +791,10 @@ function DesktopSession() {
           return (
             <DesktopWindow key={instance} instance={instance} id={app.id} title={entry.caption ?? app.label} icon={entry.icon ?? app.icon}
               desktop={desktop} bodyRef={isPortal ? catPortal : undefined} depth={isPortal ? portalDepth : depth} active={foreground} hidden={hidden}
-              movementRef={isPortal ? catPortalMovement : undefined}
+              movementRef={isPortal ? catPortalMovement : isExplorer ? (movement) => {
+                if (movement) explorerMovements.current.set(instance, movement)
+                else explorerMovements.current.delete(instance)
+              } : undefined}
               onActivate={() => activate(instance)} onMinimize={isPortal ? undefined : () => minimize(instance)}
               canMaximize={!isPortal} onClose={() => close(instance)}>
               <AppContent entry={entry} explorerAvailable={!isPhone} fileSystem={fileSystem} setContentsVisible={setContentsVisible} selection={explorerSelection?.owner === selectionOwner ? explorerSelection.id : null}
@@ -800,9 +807,6 @@ function DesktopSession() {
             </DesktopWindow>
           )
         })}
-        {portalWindow && <HerdingCatsRound key={portalWindow.instance} desktop={desktop} portal={catPortal} portalMovement={catPortalMovement}
-          depth={portalDepth + 1} onShred={shredItems} onCloseWindow={close}
-          onReturn={() => setHerdingCatsScore((score) => score + 1)} />}
         {isPhone && phoneApp === undefined && phonePage === 'calendar' && <PhoneCalendar />}
         <footer className="phone-softkeys" id="phone-softkeys">
           {phoneApp !== undefined ? (
@@ -815,6 +819,11 @@ function DesktopSession() {
           <LinkedInShortcut />
         </footer>
       </main>
+
+      {portalWindow && <HerdingCatsRound key={portalWindow.instance} desktop={desktop} portal={catPortal} portalMovement={catPortalMovement}
+        explorerMovements={explorerMovements}
+        systemRoute={systemItemsRemain ? revealedFolders : undefined}
+        onShred={shredItems} onCloseWindow={close} onReturn={() => setHerdingCatsScore((score) => score + 1)} />}
 
       {startOpen && (
         <>
@@ -871,7 +880,8 @@ function DesktopSession() {
               <div className="start-column start-system-column">
                 <div className="start-folder-links">
                   {(['documents', 'pictures', 'music', 'computer'] as const).filter((id) => id === 'computer' || sessionFolders.some((folder) => folder.id === id)).map((id) => (
-                    <button key={id} onClick={() => open(id === 'computer' ? 'computer' : 'documents', id)}>
+                    <button key={id} data-cat-nav={id === 'computer' ? 'my-computer' : undefined}
+                      onClick={() => open(id === 'computer' ? 'computer' : 'documents', id)}>
                       <img className="start-app-icon" src={'/icons/' + locations[id].icon + '.png'} alt="" />
                       {locations[id].name}
                     </button>
@@ -897,7 +907,7 @@ function DesktopSession() {
         </>
       )}
       <footer className="taskbar">
-        <button className="start-button" aria-expanded={startOpen} aria-controls={startOpen ? 'start-menu' : undefined}
+        <button className="start-button" data-cat-nav="start" aria-expanded={startOpen} aria-controls={startOpen ? 'start-menu' : undefined}
           ref={startButton}
           onPointerDown={(event) => {
             if (event.pointerType === 'mouse' && event.button === 0) {

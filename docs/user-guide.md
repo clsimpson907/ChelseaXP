@@ -131,6 +131,10 @@ If the portal covers an icon, a cat can push an edge inward to shrink it. If the
 
 A dust cloud means a cat is shredding an item on the desktop or in Explorer. When a cat needs a target, it looks for a reachable file another cat hasn’t claimed. If those files are all claimed, it can go after an eligible folder and everything inside it. Pick up the cat, close the folder, or cover the icon to interrupt it. A window can buy you time by blocking an icon, but a cat can clear targets in that window and then go to its close button. Closing the portal restores shredded items, including entire folders. Each item goes back where it was removed when that folder still exists. If the name is already taken, the restored item gets a **(restored)** suffix.
 
+When a cat runs out of unclaimed targets, it can head toward the system files while the others finish shredding. Cats use **Start → My Computer → Local Disk (C:) → ChelseaXP** and reveal the drive and system folder using the same buttons you use. If ChelseaXP is minimized, they use its taskbar button to bring it back. Closing Explorer or hiding either location makes them work their way back to the system files.
+
+An idle cat can pull an Explorer edge outward to reveal a clipped file or eligible folder. Picking up the cat interrupts it, and your drag takes priority while you’re resizing.
+
 ## Using Control Panel
 
 Open **Control Panel** from Start or the phone’s Programs grid. Use its sidebar to switch between **Category View** and **Classic View**.

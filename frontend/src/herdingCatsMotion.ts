@@ -5,17 +5,17 @@ export const maxCats = 6
 export const firstSpawnDelay = 2000
 
 const difficultyTime = 90_000
-const portalActionDelay = 350
+const windowActionDelay = 350
 const coats = ['brown-tabby', 'calico', 'tuxedo'] as const
 
 type Point = { x: number; y: number }
 type Size = { width: number; height: number }
 type Portal = Point & Size
 type PortalPush = { dx: number; dy: number }
-type PortalResize = PortalPush & { edge: ResizeEdge }
-type WindowAction = { type: 'close'; instance: number }
-  | ({ type: 'push' } & PortalPush) | ({ type: 'resize' } & PortalResize)
-export type CatTarget = Point & { id: string; surface?: Element; forFolder?: boolean; windowAction?: WindowAction }
+type ResizeOffset = PortalPush & { edge: ResizeEdge }
+type WindowAction = { type: 'close'; instance: number } | { type: 'navigate'; control: HTMLButtonElement }
+  | ({ type: 'push' } & PortalPush) | ({ type: 'resize' } & ResizeOffset) | ({ type: 'expand'; instance: number } & ResizeOffset)
+export type CatTarget = Point & { id: string; surface?: Element; forFolder?: boolean; forNavigation?: boolean; windowAction?: WindowAction }
 
 export type Cat = Point & {
   id: number
@@ -38,7 +38,7 @@ export function catShredDuration(elapsed: number) {
   return 3000 - 2000 * Math.min(elapsed / difficultyTime, 1)
 }
 
-export function portalResizeOffset(portal: Portal, blocked: Point & Size, minimum: Size): PortalResize | undefined {
+export function portalResizeOffset(portal: Portal, blocked: Point & Size, minimum: Size): ResizeOffset | undefined {
   const horizontalRoom = portal.width - minimum.width
   const verticalRoom = portal.height - minimum.height
   const edges = [
@@ -60,6 +60,25 @@ export function portalResizeOffset(portal: Portal, blocked: Point & Size, minimu
     dx: choice.edge === 'w' ? amount : choice.edge === 'e' ? -amount : 0,
     dy: choice.edge === 'n' ? amount : choice.edge === 's' ? -amount : 0,
   }
+}
+
+export function explorerExpansionOffsets(window: Portal, viewport: Portal, icon: Point, desktop: Size): ResizeOffset[] {
+  const right = viewport.x + viewport.width
+  const bottom = viewport.y + viewport.height
+  const offsets: ResizeOffset[] = []
+
+  // Growing the viewport can reveal more content to the right or below its current scroll position.
+  if (icon.y >= bottom && icon.x >= viewport.x && icon.x < right) {
+    const amount = Math.ceil(icon.y - bottom + 1)
+    if (amount <= desktop.height - window.y - window.height) offsets.push({ edge: 's', dx: 0, dy: amount })
+    if (amount <= window.y) offsets.push({ edge: 'n', dx: 0, dy: -amount })
+  }
+  if (icon.x >= right && icon.y >= viewport.y && icon.y < bottom) {
+    const amount = Math.ceil(icon.x - right + 1)
+    if (amount <= desktop.width - window.x - window.width) offsets.push({ edge: 'e', dx: amount, dy: 0 })
+    if (amount <= window.x) offsets.push({ edge: 'w', dx: -amount, dy: 0 })
+  }
+  return offsets
 }
 
 export function portalPushOffset(portal: Portal, blocked: Point & Size, area: Size): PortalPush | undefined {
@@ -160,7 +179,7 @@ export function stepCats(cats: Cat[], { targets, heldCat, elapsed, distance, are
     if (remaining <= distance) {
       if (target.windowAction) {
         if (target.windowAction.type !== 'close') {
-          const actionAt = (current && cat.work?.actionAt) ?? elapsed + portalActionDelay
+          const actionAt = (current && cat.work?.actionAt) ?? elapsed + windowActionDelay
           if (elapsed < actionAt) return { ...cat, ...position, work: { target: target.id, surface: target.surface, actionAt } }
         }
         windowActions.push({ id: target.id, action: target.windowAction })
@@ -184,7 +203,7 @@ function closestUnclaimedTarget(cat: Cat, targets: CatTarget[], claimed: Set<str
   for (const target of targets) {
     if (claimed.has(target.id)) continue
     // Clear the way to files before pursuing folders, and prefer exposed icons within each group.
-    const priority = (target.forFolder ? 2 : 0) + (target.windowAction ? 1 : 0)
+    const priority = target.forNavigation ? 4 : (target.forFolder ? 2 : 0) + (target.windowAction ? 1 : 0)
     const distance = (target.x - cat.x) ** 2 + (target.y - cat.y) ** 2
     if (priority < bestPriority || (priority === bestPriority && distance < bestDistance)) {
       bestPriority = priority

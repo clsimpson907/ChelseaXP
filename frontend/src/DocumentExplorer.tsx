@@ -507,6 +507,7 @@ export default function DocumentExplorer({
         </form> : <button type="button" className="explorer-item" aria-pressed={selection === entry.id}
           data-explorer-file={catsCanReachEntries ? entry.file : undefined}
           data-cat-folder={catsCanReachEntries && entry.folder && shreddableFolders.has(entry.folder) ? entry.folder : undefined}
+          data-cat-nav={entry.folder === 'disk' ? 'open-drive' : entry.folder === 'chelseaxp-system' ? 'open-system' : undefined}
           data-entry-id={view === 'Filmstrip' ? entry.id : undefined}
           data-drive={isDrive(entry) || undefined}
           {...(!isRecycleLocation ? drag(entry.folder ?? entry.id) : {})}
@@ -526,7 +527,7 @@ export default function DocumentExplorer({
   }
 
   return (
-    <div className="explorer xp-file-explorer" onKeyDown={(event) => {
+    <div className="explorer xp-file-explorer" data-cat-location={showSearchResults ? undefined : locationId} onKeyDown={(event) => {
       if (event.repeat || event.altKey || event.shiftKey || event.nativeEvent.isComposing ||
         !(event.target instanceof HTMLElement) || event.target.isContentEditable ||
         event.target.closest('input, textarea, select, dialog')) return
@@ -571,7 +572,7 @@ export default function DocumentExplorer({
       <ExplorerMenuBar label="Explorer menus" menus={menuActions} />
       <div className="explorer-toolbar" role="group" aria-label="Explorer navigation">
         <NavigationHistory back={back} forward={forward} onSelect={travel} />
-        <button type="button" aria-label="Up" data-tooltip="Up one level" disabled={!location.parent}
+        <button type="button" aria-label="Up" data-tooltip="Up one level" data-cat-nav={isSystemRoot ? 'up-to-drive' : undefined} disabled={!location.parent}
           onClick={() => { if (location.parent) openLocation(location.parent) }}><Icon icon="up" size={22} /></button>
         <span className="explorer-toolbar-divider" aria-hidden="true" />
         <button type="button" aria-pressed={sidebar === 'search'} onClick={() => toggleSidebar('search')}>
@@ -723,7 +724,8 @@ export default function DocumentExplorer({
             <div className="explorer-protected-disk">
               <h1>These files are hidden.</h1>
               <p>This folder contains files that keep your system working properly. You should not modify its contents.</p>
-              {revealableFolder && <button type="button" onClick={() => setProtectedContentsVisible(true)}>Show the contents of this {isProtectedDisk ? 'drive' : 'folder'}</button>}
+              {revealableFolder && <button type="button" data-cat-nav={isProtectedDisk ? 'reveal-drive' : 'reveal-system'}
+                onClick={() => setProtectedContentsVisible(true)}>Show the contents of this {isProtectedDisk ? 'drive' : 'folder'}</button>}
             </div>
           ) : searchWelcome ? <p className="explorer-empty">To start your search, choose an option in Search Companion.</p>
           : isComputer && !activeSearch ? computerGroups.map((group) => (
