@@ -467,8 +467,7 @@ export default function DocumentExplorer({
   }
 
   function renderEntries(items: Entry[]) {
-    const compactIcons = view === 'Icons' && (isDesktop || (isSystemFolder && !activeSearch))
-    const iconSize = view === 'List' || view === 'Details' ? 16 : compactIcons ? 32 : 44
+    const iconSize = view === 'List' || view === 'Details' ? 16 : 44
     return <ul key={view === 'Filmstrip' ? locationId : undefined}
       className="explorer-items" data-view={view} data-desktop={isDesktop && !activeSearch}
       data-system-folder={(isSystemFolder && !activeSearch) || undefined}
