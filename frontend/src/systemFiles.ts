@@ -1,4 +1,4 @@
-import { premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations'
+import { premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations.ts'
 import type { SessionFile } from './recycleFolders'
 
 const root = 'chelseaxp-system'

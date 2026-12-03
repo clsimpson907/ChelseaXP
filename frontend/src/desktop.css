@@ -174,6 +174,44 @@ a { color: #642989; }
   transform-origin: center 24%;
   animation: herding-cat-sway .4s ease-in-out infinite alternate;
 }
+.herding-cat[data-shredding] img { animation: herding-cat-scramble .14s ease-in-out infinite alternate; }
+.herding-shred-cloud { position: absolute; inset: 0; pointer-events: none; }
+.herding-shred-dust {
+  position: absolute;
+  inset: 7px 0 9px;
+  background:
+    radial-gradient(circle at 13% 48%, #f7eff5 0 12%, transparent 13%),
+    radial-gradient(circle at 34% 28%, #fdf5f8 0 21%, transparent 22%),
+    radial-gradient(circle at 61% 28%, #fff7f8 0 24%, transparent 25%),
+    radial-gradient(circle at 81% 46%, #eee2f0 0 19%, transparent 20%),
+    radial-gradient(circle at 58% 62%, #e5d3e8 0 31%, transparent 32%),
+    radial-gradient(circle at 34% 66%, #e9dcea 0 23%, transparent 24%);
+  filter: drop-shadow(0 1px 1px #65457280);
+  animation: herding-dust-wobble .24s ease-in-out infinite alternate;
+}
+.herding-shred-dust::after {
+  position: absolute;
+  inset: 37% 26% 32% 24%;
+  border-top: 2px solid #c6acce;
+  border-bottom: 2px solid #cfb9d5;
+  border-radius: 50%;
+  content: '';
+  transform: rotate(-18deg);
+}
+.herding-shred-paper {
+  --paper-x: -16px;
+  --paper-y: -16px;
+  position: absolute;
+  top: 13px;
+  left: 22px;
+  width: 7px;
+  height: 9px;
+  border: 1px solid #b99abb;
+  background: #fffbed;
+  animation: herding-paper-fly .48s ease-out infinite;
+}
+.herding-shred-paper:nth-child(3) { --paper-x: 19px; --paper-y: -17px; left: 39px; animation-delay: -.18s; }
+.herding-shred-paper:nth-child(4) { --paper-x: 14px; --paper-y: 14px; top: 36px; left: 44px; animation-delay: -.31s; }
 @keyframes herding-cat-pop {
   from { scale: .64; }
   to { scale: 1; }
@@ -186,8 +224,21 @@ a { color: #642989; }
   from { transform: rotate(-9deg); }
   to { transform: rotate(8deg); }
 }
+@keyframes herding-cat-scramble {
+  from { transform: translate(-4px, 0) rotate(-8deg); }
+  to { transform: translate(4px, -2px) rotate(8deg); }
+}
+@keyframes herding-dust-wobble {
+  from { transform: rotate(-7deg) scale(.93, 1.04); }
+  to { transform: rotate(6deg) scale(1.08, .92); }
+}
+@keyframes herding-paper-fly {
+  from { opacity: 1; transform: rotate(-17deg); }
+  to { opacity: 0; transform: translate(var(--paper-x), var(--paper-y)) rotate(92deg); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .herding-cat-direction, .herding-cat img, .herding-cat[data-held] img { animation: none; }
+  .herding-cat-direction, .herding-cat img, .herding-cat[data-held] img, .herding-cat[data-shredding] img,
+  .herding-shred-dust, .herding-shred-paper { animation: none; }
 }
 .window-body h1 { margin: 0; color: #55267b; font-size: clamp(1.45rem, 3vw, 2.15rem); }
 .window-body p { line-height: 1.5; }

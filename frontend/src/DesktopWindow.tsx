@@ -1,13 +1,20 @@
 import WindowTitleBar from './WindowTitleBar'
 import WindowControls from './WindowControls'
 import { clamp, measureWindow, moveWindow, useWindowDrag, type WindowBounds } from './useWindowDrag'
-import { useRef, useState } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 
 const standardMinWidth = 360
 const explorerMinWidth = 136
+const minimumHeight = 220
 const resizeEdges = ['n', 'e', 's', 'w', 'nw', 'ne', 'sw'] as const
-type ResizeEdge = (typeof resizeEdges)[number] | 'se'
+export type ResizeEdge = (typeof resizeEdges)[number] | 'se'
+export type WindowMovement = {
+  minimumSize: { width: number; height: number }
+  canMove: () => boolean
+  moveBy: (dx: number, dy: number) => void
+  resizeBy: (edge: ResizeEdge, dx: number, dy: number) => void
+}
 type Props = {
   id: string
   instance: number
@@ -15,32 +22,65 @@ type Props = {
   icon: string
   desktop: RefObject<HTMLElement | null>
   bodyRef?: RefObject<HTMLDivElement | null>
+  movementRef?: RefObject<WindowMovement | null>
   depth: number
   active: boolean
   hidden: boolean
   children: ReactNode
   onActivate: () => void
-  onMinimize: () => void
+  onMinimize?: () => void
+  canMaximize?: boolean
   onClose: () => void
 }
 
 export default function DesktopWindow({
-  id, instance, title, icon, desktop, bodyRef, depth, active, hidden, children, onActivate, onMinimize, onClose,
+  id, instance, title, icon, desktop, bodyRef, movementRef, depth, active, hidden, children, onActivate, onMinimize, canMaximize = true, onClose,
 }: Props) {
   const isExplorerWindow = id === 'computer' || id === 'documents' || id === 'control'
+  const minimumWidth = id === 'computer' || id === 'documents' ? explorerMinWidth : standardMinWidth
   const panel = useRef<HTMLElement>(null)
+  const movePending = useRef(false)
   const [bounds, setBounds] = useState<WindowBounds | null>(null)
   const [maximized, setMaximized] = useState(false)
-  const { begin, update, end } = useWindowDrag<'move' | ResizeEdge>({
+  const { begin, update, end, isDragging } = useWindowDrag<'move' | ResizeEdge>({
     measure,
-    canStart: () => !maximized && !panel.current?.querySelector('.xp-progress'),
+    canStart: canMoveWindow,
     onDrag: (action, start, dx, dy) => {
-      const workspace = desktop.current
-      if (!workspace) return
-      if (action === 'move') setBounds({ ...start, ...moveWindow(start, dx, dy, workspace) })
+      if (action === 'move') move(start, dx, dy)
       else resize(start, dx, dy, action)
     },
   })
+
+  useLayoutEffect(() => { movePending.current = false }, [bounds])
+
+  function canMoveWindow() {
+    return !hidden && !maximized && !panel.current?.querySelector('.xp-progress')
+  }
+
+  function canMove() {
+    return canMoveWindow() && !isDragging() && !movePending.current
+  }
+
+  useImperativeHandle(movementRef, () => ({
+    minimumSize: { width: minimumWidth, height: minimumHeight },
+    canMove,
+    moveBy(dx, dy) {
+      const start = measure()
+      if (start && canMove()) movePending.current = move(start, dx, dy)
+    },
+    resizeBy(edge, dx, dy) {
+      const start = measure()
+      if (start && canMove()) movePending.current = resize(start, dx, dy, edge)
+    },
+  }))
+
+  function move(start: WindowBounds, dx: number, dy: number) {
+    const workspace = desktop.current
+    if (!workspace) return false
+    const position = moveWindow(start, dx, dy, workspace)
+    setBounds({ ...start, ...position })
+    return true
+  }
 
   function measure(): WindowBounds | undefined {
     return measureWindow(panel.current, desktop.current)
@@ -48,7 +88,7 @@ export default function DesktopWindow({
 
   function resize(start: WindowBounds, dx: number, dy: number, edge: ResizeEdge) {
     const workspace = desktop.current
-    if (!workspace) return
+    if (!workspace) return false
 
     const fromLeft = edge.includes('w')
     const fromTop = edge.includes('n')
@@ -56,12 +96,11 @@ export default function DesktopWindow({
     const bottom = start.y + start.height
     const maxWidth = fromLeft ? right : workspace.clientWidth - start.x
     const maxHeight = fromTop ? bottom : workspace.clientHeight - start.y
-    const minWidth = id === 'computer' || id === 'documents' ? explorerMinWidth : standardMinWidth
     const width = fromLeft || edge.includes('e')
-      ? clamp(start.width + (fromLeft ? -dx : dx), Math.min(minWidth, maxWidth), maxWidth)
+      ? clamp(start.width + (fromLeft ? -dx : dx), Math.min(minimumWidth, maxWidth), maxWidth)
       : start.width
     const height = fromTop || edge.includes('s')
-      ? clamp(start.height + (fromTop ? -dy : dy), Math.min(220, maxHeight), maxHeight)
+      ? clamp(start.height + (fromTop ? -dy : dy), Math.min(minimumHeight, maxHeight), maxHeight)
       : start.height
 
     setBounds({
@@ -70,6 +109,7 @@ export default function DesktopWindow({
       width,
       height,
     })
+    return true
   }
 
   function resizeWithKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
@@ -90,6 +130,7 @@ export default function DesktopWindow({
       id={`window-${instance}`}
       className={`window-frame app-window${active ? '' : ' app-window--inactive'}${maximized ? ' app-window--maximized' : ''}${id === 'about' && !bounds && !maximized ? ' app-window--fit-profile' : ''}`}
       data-window={id}
+      data-window-instance={instance}
       aria-labelledby={`window-title-${instance}`}
       ref={panel}
       tabIndex={-1}
@@ -111,7 +152,7 @@ export default function DesktopWindow({
       <WindowTitleBar title={title} titleId={`window-title-${instance}`} icon={icon}
         onPointerDown={(event) => begin(event, 'move')} onPointerMove={update} onLostPointerCapture={end}>
         <WindowControls title={title} maximized={maximized} onMinimize={onMinimize}
-          onToggleMaximize={() => setMaximized(!maximized)} onClose={onClose} />
+          onToggleMaximize={canMaximize ? () => setMaximized(!maximized) : undefined} onClose={onClose} />
       </WindowTitleBar>
       <div ref={bodyRef} className={`window-body${id === 'about' ? ' window-body--profile' : isExplorerWindow ? ' window-body--explorer' : id === 'help' ? ' window-body--help' : ''}`}>
         {children}

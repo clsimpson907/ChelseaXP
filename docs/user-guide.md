@@ -10,7 +10,7 @@ I built ChelseaXP to feel like a computer from 2006. Start with **About Me**, lo
 
 - Click a desktop shortcut once to highlight it. Double-click it, or press **Enter** while it has focus, to open it.
 - Drag a window or dialog by its title bar to move it. Drag a desktop window’s edge or corner to resize it. The title-bar buttons minimize, maximize or restore, and close desktop windows.
-- Click a taskbar button to bring its window forward. Click the active window’s button to minimize it. Each open desktop window has its own button.
+- Click a taskbar button to bring its window forward. For windows that support minimizing, click the active window’s button to minimize it. Each open desktop window has its own button.
 - Explorer’s title and icon follow the folder you open. Its taskbar button follows along too.
 - When a toolbar runs out of room, its commands move into the **»** menu. Widen the window to bring them back. Explorer’s task sidebar may also hide in a narrow window.
 
@@ -44,7 +44,7 @@ Open **Start → My Documents** for Downloads, project notes, and Credits.txt. O
 
 **Local Disk (C:)** initially hides its contents. Select **Show the contents of this drive**, then open **ChelseaXP** and select **Show the contents of this folder**. Either location can be hidden again from **System Tasks**. Hiding the drive leaves any already-open **ChelseaXP** window as it is. The subfolders inside **ChelseaXP**, including **system32**, keep their contents hidden. Some files directly inside **ChelseaXP**, such as **win.ini**, open in Notepad. Credits.txt also opens in its own Notepad window. The floppy and CD drives ask you to insert a disk.
 
-Deleting the virtual **ChelseaXP** or **system32** folder brings up a simulated blue screen. Press any key or click to restart the ChelseaXP desktop and restore its starting files.
+Deleting the virtual **ChelseaXP** or **system32** folder brings up a simulated blue screen. Press any key or click to repair the desktop. Built-in files and folders return to their original names, locations, and contents. Items you created stay where you put them, including inside a built-in folder that moves back. The repair brings back items the cats shredded. Any item you created and chose to delete stays deleted. If an item you created shares a name with a built-in item in the same folder, it gets the first available number, such as **Notes(1)** or **Notes(1).txt**. If Herding Cats was running, you see your final score after the repair.
 
 ## Searching with Birby
 
@@ -124,6 +124,12 @@ The pop-ups live inside the page. Their count is capped. The operating system ha
 ## Opening the Herding Cats portal
 
 On desktop, double-click **Herding Cats** and select **Start Game**. Cats spill out of the black portal window and run across the desktop. Drag a cat back into the portal for one point. With a cat focused, press **Enter** or **Space** to return it. Close the portal with the red **X** to see your final score. Choose **Cancel** in the intro to return to the desktop.
+
+The portal stays above other desktop windows. Click **Herding Cats** in the taskbar to focus it. Its title bar has a **Close** button, and you can drag the title bar or resize from an edge.
+
+If the portal covers an icon, a cat can push an edge inward to shrink it. If the icon is still covered at minimum size, the cat can shove the portal aside by its title bar. Pick up the cat to interrupt it. Your drag takes priority if you’re moving or resizing the portal.
+
+A dust cloud means a cat is shredding an item on the desktop or in Explorer. When a cat needs a target, it looks for a reachable file another cat hasn’t claimed. If those files are all claimed, it can go after an eligible folder and everything inside it. Pick up the cat, close the folder, or cover the icon to interrupt it. A window can buy you time by blocking an icon, but a cat can clear targets in that window and then go to its close button. Closing the portal restores shredded items, including entire folders. Each item goes back where it was removed when that folder still exists. If the name is already taken, the restored item gets a **(restored)** suffix.
 
 ## Using Control Panel
 

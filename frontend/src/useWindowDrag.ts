@@ -3,7 +3,7 @@ import { useRef, type PointerEvent } from 'react'
 export type WindowBounds = { x: number; y: number; width: number; height: number }
 type Drag<Action> = { action: Action; pointer: number; x: number; y: number; bounds: WindowBounds }
 
-export function measureWindow(element: HTMLElement | null, area?: HTMLElement | null): WindowBounds | undefined {
+export function measureWindow(element: Element | null, area?: HTMLElement | null): WindowBounds | undefined {
   if (!element || area === null) return
   const bounds = element.getBoundingClientRect()
   const origin = area?.getBoundingClientRect()
@@ -48,5 +48,5 @@ export function useWindowDrag<Action extends string>({ measure, canStart = () =>
     if (drag.current?.pointer === event.pointerId) drag.current = null
   }
 
-  return { begin, update, end }
+  return { begin, update, end, isDragging: () => drag.current !== null }
 }

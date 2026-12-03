@@ -1,5 +1,5 @@
 import type { RevealableFolder, VirtualFileSystem } from './virtualFileSystem'
-import { favoriteShortcutId } from './recycleFolders'
+import { favoriteShortcutId, shreddableFolderIds } from './recycleFolders'
 import { useNavigation } from './useNavigation'
 import { useSoundControls } from './siteSounds'
 import { dropItem, type dragItem } from './explorerDrag'
@@ -18,7 +18,7 @@ import ExplorerMenuBar from './ExplorerMenuBar'
 import TaskPane, { TaskSection } from './TaskPane'
 import { canCreateFolder, pictureLocations, type FolderId, type SessionFolder } from './explorerLocations'
 
-type Entry = { recyclable?: boolean; favoriteId?: string; modifiedAt?: number; id: string; name: string; icon: string; type: string; imageSrc?: string; textContent?: string; folder?: FolderId; open?: () => void }
+type Entry = { recyclable?: boolean; favoriteId?: string; modifiedAt?: number; id: string; name: string; icon: string; type: string; imageSrc?: string; textContent?: string; folder?: FolderId; file?: SessionFile['id']; open?: () => void }
 function isDrive(entry: Entry) {
   return entry.id === 'disk' || entry.type === 'Removable Drive'
 }
@@ -109,6 +109,8 @@ export default function DocumentExplorer({
   const revealableFolder = locationId === 'disk' || locationId === 'chelseaxp-system' ? locationId : null
   const visibility = fileSystem.contentsVisibility(locationId)
   const hiddenContents = visibility !== 'visible'
+  const catsCanReachEntries = !hiddenContents && canBrowseFolder(locationId)
+  const shreddableFolders = shreddableFolderIds(sessionFolders)
   const addressId = address && canBrowseFolder(address) ? address : locationId
   const deleteTarget = itemDialog && 'deleteName' in itemDialog ? itemDialog : null
   const denied = itemDialog && 'deniedName' in itemDialog ? itemDialog : null
@@ -178,6 +180,7 @@ export default function DocumentExplorer({
   const folderEntries: Entry[] = fileSystem.children(locationId, { alreadyOpen: true }).filter(({ folder }) => folder)
   const documentEntries: (Entry & { parent: FolderId | null })[] = fileSystem.fileEntries.map(({ file, ...entry }) => ({
     ...entry,
+    file,
     open: file && entry.openable !== false
       ? () => openFile(file, entry.parent === locationId ? locationId : undefined)
       : undefined,
@@ -502,6 +505,8 @@ export default function DocumentExplorer({
             }} />
           {view === 'Details' && <small>{entry.type}</small>}
         </form> : <button type="button" className="explorer-item" aria-pressed={selection === entry.id}
+          data-explorer-file={catsCanReachEntries ? entry.file : undefined}
+          data-cat-folder={catsCanReachEntries && entry.folder && shreddableFolders.has(entry.folder) ? entry.folder : undefined}
           data-entry-id={view === 'Filmstrip' ? entry.id : undefined}
           data-drive={isDrive(entry) || undefined}
           {...(!isRecycleLocation ? drag(entry.folder ?? entry.id) : {})}

@@ -1,21 +1,28 @@
-import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { measureWindow } from './useWindowDrag'
-import { catSize, catSpeed, catSpawnInterval, firstSpawnDelay, keepCatOnDesktop, maxCats, moveCat, spawnCat, type Cat } from './herdingCatsMotion'
+import { catSize, catSpeed, catSpawnInterval, firstSpawnDelay, keepCatOnDesktop, maxCats, spawnCat, stepCats, type Cat } from './herdingCatsMotion'
+import { catTargets } from './herdingCatsTargets'
+import type { WindowMovement } from './DesktopWindow'
 
 type Grab = { id: number; pointer: number; offsetX: number; offsetY: number }
 const coatLabels = { 'brown-tabby': 'Brown tabby', calico: 'Calico', tuxedo: 'Tuxedo' } as const
 
-export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
+export default function HerdingCatsRound({ desktop, portal, portalMovement, depth, onReturn, onShred, onCloseWindow }: {
   desktop: RefObject<HTMLElement | null>
   portal: RefObject<HTMLDivElement | null>
+  portalMovement: RefObject<WindowMovement | null>
   depth: number
   onReturn: () => void
+  onShred: (ids: string[]) => void
+  onCloseWindow: (instance: number) => void
 }) {
   const layer = useRef<HTMLDivElement>(null)
   const cats = useRef<Cat[]>([])
   const grab = useRef<Grab | null>(null)
   const [visibleCats, setVisibleCats] = useState<Cat[]>([])
   const [heldCat, setHeldCat] = useState<number | null>(null)
+  const finishShredding = useEffectEvent(onShred)
+  const closeWindow = useEffectEvent(onCloseWindow)
 
   useEffect(() => {
     const startedAt = performance.now()
@@ -23,6 +30,7 @@ export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
     let nextSpawn = firstSpawnDelay
     let nextId = 0
     let frame: number
+    const pendingRemoval = new Set<string>()
 
     function animate(now: number) {
       const area = desktop.current
@@ -33,15 +41,37 @@ export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
       if (area && (cats.current.length || elapsed >= nextSpawn)) {
         const bounds = { width: area.clientWidth, height: area.clientHeight }
         const current = cats.current
-        let updated = current.length
-          ? current.map((cat) => cat.id === grab.current?.id ? cat : moveCat(cat, distance, bounds))
-          : current
+        let updated = current
+        if (current.length) {
+          const movement = portalMovement.current
+          const targets = catTargets(area, portal.current, layer.current, movement?.canMove() ? movement.minimumSize : undefined)
+          for (const id of pendingRemoval) {
+            if (!targets.some((target) => target.id === id)) pendingRemoval.delete(id)
+          }
+          const step = stepCats(current, {
+            targets: targets.filter(({ id }) => !pendingRemoval.has(id)),
+            heldCat: grab.current?.id, elapsed, distance, area: bounds,
+          })
+          updated = step.cats
+          if (step.shredded.length) {
+            for (const id of step.shredded) pendingRemoval.add(id)
+            finishShredding(step.shredded)
+          }
+          for (const { id, action } of step.windowActions) {
+            if (action.type === 'push') movement?.moveBy(action.dx, action.dy)
+            else if (action.type === 'resize') movement?.resizeBy(action.edge, action.dx, action.dy)
+            else {
+              pendingRemoval.add(id)
+              closeWindow(action.instance)
+            }
+          }
+        }
         const opening = portal.current
         if (elapsed >= nextSpawn && updated.length < maxCats && opening?.getClientRects().length) {
           const portalBounds = measureWindow(opening, area)
           if (portalBounds && portalBounds.width > 0 && portalBounds.height > 0) {
             const cat = spawnCat(nextId++, portalBounds, bounds, Math.random() * Math.PI * 2)
-            updated = [...updated, cat]
+            updated = [...updated, { ...cat, huntAfter: elapsed + 350 }]
             nextSpawn = elapsed + catSpawnInterval(elapsed)
           }
         }
@@ -53,7 +83,7 @@ export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
 
     frame = requestAnimationFrame(animate)
     return () => cancelAnimationFrame(frame)
-  }, [desktop, portal])
+  }, [desktop, portal, portalMovement])
 
   function publishCats(next: Cat[]) {
     cats.current = next
@@ -72,6 +102,7 @@ export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
       offsetY: event.clientY - area.top - cat.y,
     }
     event.currentTarget.setPointerCapture(event.pointerId)
+    if (cat.work) publishCats(cats.current.map((item) => item.id === id ? { ...item, work: undefined } : item))
     setHeldCat(id)
   }
 
@@ -109,6 +140,8 @@ export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
     <div className="herding-cats-layer" ref={layer} style={{ zIndex: depth }}>
       {visibleCats.map((cat) => (
         <button key={cat.id} type="button" className="herding-cat" data-coat={cat.coat} data-held={heldCat === cat.id || undefined}
+          data-shredding={cat.work?.finishAt !== undefined ? cat.work.target : undefined}
+          data-window-action={cat.work?.actionAt !== undefined ? cat.work.target : undefined}
           aria-label={`Return ${coatLabels[cat.coat].toLowerCase()} cat to portal`}
           style={{ width: catSize, height: catSize, transform: `translate3d(${cat.x - catSize / 2}px, ${cat.y - catSize / 2}px, 0)` }}
           onPointerDown={(event) => takeCat(event, cat.id)} onPointerMove={carryCat}
@@ -119,6 +152,12 @@ export default function HerdingCatsRound({ desktop, portal, depth, onReturn }: {
           <span className="herding-cat-direction" data-left={cat.vx < 0 || undefined}>
             <img src={`/herding-cats/${cat.coat}-${heldCat === cat.id ? 'held' : 'run'}.png`} alt="" draggable={false} />
           </span>
+          {cat.work?.finishAt !== undefined && <span className="herding-shred-cloud" aria-hidden="true">
+            <span className="herding-shred-dust" />
+            <span className="herding-shred-paper" />
+            <span className="herding-shred-paper" />
+            <span className="herding-shred-paper" />
+          </span>}
         </button>
       ))}
     </div>
