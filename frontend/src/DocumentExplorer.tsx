@@ -469,8 +469,7 @@ export default function DocumentExplorer({
   function renderEntries(items: Entry[]) {
     const iconSize = view === 'List' || view === 'Details' ? 16 : 44
     return <ul key={view === 'Filmstrip' ? locationId : undefined}
-      className="explorer-items" data-view={view} data-desktop={isDesktop && !activeSearch}
-      data-system-folder={(isSystemFolder && !activeSearch) || undefined}
+      className="explorer-items" data-view={view}
       onKeyDown={view === 'Filmstrip' ? (event) => {
         if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
             event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -514,7 +513,7 @@ export default function DocumentExplorer({
           }}
           onDoubleClick={() => openEntry(entry)}>
           {renderEntryIcon(entry, iconSize)}
-          <span className="explorer-item-label" title={isSystemFolder && !activeSearch && view === 'Icons' ? entry.name : undefined}>{entry.name}</span>
+          <span className="explorer-item-label" title={entry.name}>{entry.name}</span>
           {view === 'Details' && <small>{entry.type}</small>}
         </button>}
       </li>)}
