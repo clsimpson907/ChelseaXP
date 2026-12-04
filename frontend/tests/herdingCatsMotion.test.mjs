@@ -203,8 +203,24 @@ test('cats prioritize exposed files and close a blocking window only on reaching
   const approach = stepCats(step.cats, { targets: [window], elapsed: 1, distance: 1, area: desktop })
   assert.deepEqual(approach.windowActions, [])
   const arrived = stepCats(approach.cats, { targets: [window], elapsed: 2, distance: 10, area: desktop })
-  assert.deepEqual(arrived.windowActions, [{ id: window.id, action: window.windowAction }])
-  assert.deepEqual(arrived.shredded, [])
+  assert.deepEqual(arrived.windowActions, [])
+  assert.equal(arrived.cats[0].work.actionAt, 352)
+  const waiting = stepCats(arrived.cats, { targets: [window], elapsed: 351, distance: 10, area: desktop })
+  assert.deepEqual(waiting.windowActions, [])
+  const closed = stepCats(waiting.cats, { targets: [window], elapsed: 352, distance: 10, area: desktop })
+  assert.deepEqual(closed.windowActions, [{ id: window.id, action: window.windowAction }])
+  assert.deepEqual(closed.shredded, [])
+})
+
+test('a window dragged away while a cat waits on its close button stays open and the cat follows it', () => {
+  const window = { id: 'window-0', x: 48, y: 55, windowAction: { type: 'close', instance: 0 } }
+  const cat = { id: 0, coat: 'brown-tabby', x: 48, y: 55, vx: 0, vy: 1, work: { target: window.id, actionAt: 352 } }
+  const moved = { ...window, x: 300 }
+  const step = stepCats([cat], { targets: [moved], elapsed: 352, distance: 10, area: desktop })
+  assert.deepEqual(step.windowActions, [])
+  assert.equal(step.cats[0].work.target, window.id)
+  assert.equal(step.cats[0].work.actionAt, undefined)
+  assert.equal(step.cats[0].x, 58)
 })
 
 test('a portal push chooses the shortest move that clears the icon and fits on the desktop', () => {
