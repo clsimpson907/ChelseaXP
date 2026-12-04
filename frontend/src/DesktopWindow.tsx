@@ -42,37 +42,15 @@ export default function DesktopWindow({
   const movePending = useRef(false)
   const [bounds, setBounds] = useState<WindowBounds | null>(null)
   const [maximized, setMaximized] = useState(false)
-  const { begin, update, end, isDragging } = useWindowDrag<'move' | ResizeEdge>({
-    measure,
-    canStart: canMoveWindow,
-    onDrag: (action, start, dx, dy) => {
-      if (action === 'move') move(start, dx, dy)
-      else resize(start, dx, dy, action)
-    },
-  })
 
-  useLayoutEffect(() => { movePending.current = false }, [bounds])
-
+  // Declared before useWindowDrag, which receives them. None of them use the hook's return values.
   function canMoveWindow() {
     return !hidden && !maximized && !panel.current?.querySelector('.xp-progress')
   }
 
-  function canMove() {
-    return canMoveWindow() && !isDragging() && !movePending.current
+  function measure(): WindowBounds | undefined {
+    return measureWindow(panel.current, desktop.current)
   }
-
-  useImperativeHandle(movementRef, () => ({
-    minimumSize: { width: minimumWidth, height: minimumHeight },
-    canMove,
-    moveBy(dx, dy) {
-      const start = measure()
-      if (start && canMove()) movePending.current = move(start, dx, dy)
-    },
-    resizeBy(edge, dx, dy) {
-      const start = measure()
-      if (start && canMove()) movePending.current = resize(start, dx, dy, edge)
-    },
-  }))
 
   function move(start: WindowBounds, dx: number, dy: number) {
     const workspace = desktop.current
@@ -80,10 +58,6 @@ export default function DesktopWindow({
     const position = moveWindow(start, dx, dy, workspace)
     setBounds({ ...start, ...position })
     return true
-  }
-
-  function measure(): WindowBounds | undefined {
-    return measureWindow(panel.current, desktop.current)
   }
 
   function resize(start: WindowBounds, dx: number, dy: number, edge: ResizeEdge) {
@@ -111,6 +85,34 @@ export default function DesktopWindow({
     })
     return true
   }
+
+  const { begin, update, end, isDragging } = useWindowDrag<'move' | ResizeEdge>({
+    measure,
+    canStart: canMoveWindow,
+    onDrag: (action, start, dx, dy) => {
+      if (action === 'move') move(start, dx, dy)
+      else resize(start, dx, dy, action)
+    },
+  })
+
+  useLayoutEffect(() => { movePending.current = false }, [bounds])
+
+  function canMove() {
+    return canMoveWindow() && !isDragging() && !movePending.current
+  }
+
+  useImperativeHandle(movementRef, () => ({
+    minimumSize: { width: minimumWidth, height: minimumHeight },
+    canMove,
+    moveBy(dx, dy) {
+      const start = measure()
+      if (start && canMove()) movePending.current = move(start, dx, dy)
+    },
+    resizeBy(edge, dx, dy) {
+      const start = measure()
+      if (start && canMove()) movePending.current = resize(start, dx, dy, edge)
+    },
+  }))
 
   function resizeWithKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
     const step = event.shiftKey ? 40 : 12

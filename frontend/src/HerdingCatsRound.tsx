@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { measureWindow } from './useWindowDrag'
-import { catSize, catSpeed, catSpawnInterval, keepCatOnDesktop, maxCats, nextSpawnAfterReturn, spawnCat, stepCats, type Cat } from './herdingCatsMotion'
+import { catSize, catSpeed, catSpawnInterval, keepCatOnDesktop, maxCats, needsTargetRefresh, nextSpawnAfterReturn, spawnCat, stepCats, type Cat, type CatTarget } from './herdingCatsMotion'
 import { catTargets } from './herdingCatsTargets'
 import type { WindowMovement } from './DesktopWindow'
 import type { SystemRoute } from './herdingCatsNavigation'
@@ -47,6 +47,8 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
     let nextId = 0
     let frame: number
     const pendingRemoval = new Set<string>()
+    let targets: CatTarget[] = []
+    let scannedAt = -Infinity
 
     function animate(now: number) {
       const area = desktop.current
@@ -60,8 +62,11 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
         let updated = current
         if (current.length) {
           const movement = portalMovement.current
-          const targets = catTargets(area, portal.current, layer.current, movement?.canMove() ? movement.minimumSize : undefined,
-            explorerMovements.current, getSystemRoute())
+          if (needsTargetRefresh(current, elapsed, now - scannedAt)) {
+            targets = catTargets(area, portal.current, layer.current, movement?.canMove() ? movement.minimumSize : undefined,
+              explorerMovements.current, getSystemRoute())
+            scannedAt = now
+          }
           for (const id of pendingRemoval) {
             if (!targets.some((target) => target.id === id)) pendingRemoval.delete(id)
           }
@@ -70,6 +75,8 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
             heldCat: grab.current?.id, elapsed, distance, area: bounds,
           })
           updated = step.cats
+          // Shreds and window actions change the desktop, so rescan on the next frame.
+          if (step.shredded.length || step.windowActions.length) scannedAt = -Infinity
           if (step.shredded.length) {
             for (const id of step.shredded) pendingRemoval.add(id)
             finishShredding(step.shredded)
@@ -164,7 +171,10 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
           onPointerDown={(event) => takeCat(event, cat.id)} onPointerMove={carryCat}
           onPointerUp={releaseCat} onPointerCancel={releaseCat} onLostPointerCapture={releaseCat}
           onClick={(event) => {
-            if (event.detail === 0 && !grab.current && portal.current?.getClientRects().length) returnCat(cat.id)
+            if (event.detail !== 0 || grab.current || !portal.current?.getClientRects().length) return
+            // Keyboard return: the focused cat disappears, so hand focus to the next cat instead of the page.
+            returnCat(cat.id)
+            requestAnimationFrame(() => layer.current?.querySelector<HTMLButtonElement>('.herding-cat')?.focus({ preventScroll: true }))
           }}>
           <span className="herding-cat-direction" data-left={cat.vx < 0 || undefined}>
             <img src={`/herding-cats/${cat.coat}-${heldCat === cat.id ? 'held' : 'run'}.png`} alt="" draggable={false} />

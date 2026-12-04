@@ -157,6 +157,8 @@ a { color: #642989; }
   cursor: grab;
 }
 .herding-cat[data-held] { z-index: 1; cursor: grabbing; }
+/* Keep the focus ring inside the cat so the clipped layer does not cut it off at screen edges. */
+.herding-cat:focus-visible { outline-offset: -3px; }
 .herding-cat-direction {
   display: block;
   width: 100%;

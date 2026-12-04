@@ -456,6 +456,8 @@ function DesktopSession() {
 
   function finishRepair() {
     if (!crash) return
+    // Runs from the blue screen's Continue button, never during render.
+    // oxlint-disable-next-line react/purity
     const now = Date.now()
     setFolderState((state) => repairVirtualFiles(state, 'crash', now))
     playSound('startup')
@@ -465,6 +467,8 @@ function DesktopSession() {
   }
 
   function shredItems(ids: string[]) {
+    // Runs from the Herding Cats animation loop, never during render.
+    // oxlint-disable-next-line react/purity
     const now = Date.now()
     const lostSystem32 = portalWindow && ids.includes(system32FolderId) && hasSystem32InSystemFolder(sessionFolders) &&
       fileSystem.canSeeContents('chelseaxp-system')

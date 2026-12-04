@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { catSize, catSpeed, catSpawnInterval, catShredDuration, explorerExpansionOffsets, keepCatOnDesktop, maxCats, moveCat, nextSpawnAfterReturn, portalPushOffset, portalResizeOffset, spawnCat, stepCats } from '../src/herdingCatsMotion.ts'
+import { catSize, catSpeed, catSpawnInterval, catShredDuration, explorerExpansionOffsets, keepCatOnDesktop, maxCats, moveCat, needsTargetRefresh, nextSpawnAfterReturn, portalPushOffset, portalResizeOffset, spawnCat, stepCats, targetRefreshInterval } from '../src/herdingCatsMotion.ts'
 import { createRecoveryLog, shredVirtualItems } from '../src/recycleFolders.ts'
 
 const desktop = { width: 900, height: 600 }
+
+test('target scans are reused between refreshes, except when a cat is about to finish work', () => {
+  const idle = { id: 0, coat: 'calico', x: 0, y: 0, vx: 1, vy: 0 }
+  const chasing = { ...idle, work: { target: 'credits' } }
+  const elapsed = 5000
+  const fresh = targetRefreshInterval - 1
+
+  assert.equal(needsTargetRefresh([idle, chasing], elapsed, fresh), false)
+  assert.equal(needsTargetRefresh([idle], elapsed, targetRefreshInterval), true)
+  assert.equal(needsTargetRefresh([], elapsed, Infinity), true)
+
+  // A shred or window action finishing before the next scheduled scan forces a scan every frame.
+  assert.equal(needsTargetRefresh([{ ...idle, work: { target: 'credits', finishAt: elapsed + targetRefreshInterval } }], elapsed, fresh), true)
+  assert.equal(needsTargetRefresh([{ ...idle, work: { target: 'push-portal', actionAt: elapsed + 50 } }], elapsed, fresh), true)
+  assert.equal(needsTargetRefresh([{ ...idle, work: { target: 'credits', finishAt: elapsed + targetRefreshInterval + 1 } }], elapsed, fresh), false)
+})
 
 test('cat speed eases over 150 seconds and cats spawn one second apart up to the cap', () => {
   assert.deepEqual([0, 37_500, 75_000, 112_500, 150_000, 180_000].map(catSpeed), [110, 124.0625, 155, 185.9375, 200, 200])

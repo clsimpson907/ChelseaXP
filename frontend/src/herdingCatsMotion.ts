@@ -27,6 +27,21 @@ export type Cat = Point & {
   work?: { target: string; surface?: Element; finishAt?: number; actionAt?: number }
 }
 
+// Scanning the DOM for targets is expensive, so a round reuses the last scan for up to this long.
+export const targetRefreshInterval = 100
+
+/**
+ * Whether a round must rescan targets on this frame. It rescans once the last scan is old, and on
+ * every frame while any cat is about to finish a shred or window action, so a file covered or moved
+ * at the last moment is still saved.
+ */
+export function needsTargetRefresh(cats: Cat[], elapsed: number, sinceLastScan: number) {
+  if (sinceLastScan >= targetRefreshInterval) return true
+  const deadline = elapsed + targetRefreshInterval
+  return cats.some(({ work }) => work !== undefined &&
+    ((work.finishAt ?? Infinity) <= deadline || (work.actionAt ?? Infinity) <= deadline))
+}
+
 export function catSpeed(elapsed: number) {
   const progress = Math.max(0, Math.min(elapsed / speedRampTime, 1))
   const eased = progress * progress * (3 - 2 * progress)
