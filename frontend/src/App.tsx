@@ -489,7 +489,8 @@ function DesktopSession() {
       if (folder) setMoveDeniedName(folder.name)
       return
     }
-    if (!fileSystem.canSeeContents(parent)) return
+    // Check only the drop target. An open folder stays visible when an ancestor such as C: is hidden.
+    if (fileSystem.contentsVisibility(parent) !== 'visible') return
     if (parent === 'recycle') {
       if (getDragActions(folderState, id).recyclable) setPendingRecycle(id)
       return

@@ -46,3 +46,19 @@ test('each reveal gate controls browsing, including after a folder is hidden aga
   assert.deepEqual(driveHiddenAgain.children(system32, { alreadyOpen: true }), [])
   assert.deepEqual(driveVisible.children(root, { alreadyOpen: true }), [])
 })
+
+test('drop targets are judged by their own visibility, not their ancestors', () => {
+  // App's move() accepts a drop only when the target folder's own contents are visible.
+  // An open Favorites window stays usable after C: is hidden from another window.
+  const driveHidden = createVirtualFileSystem(state, { [disk]: false, [root]: false })
+  assert.equal(driveHidden.canSeeContents('favorites'), false)
+  assert.equal(driveHidden.contentsVisibility('favorites'), 'visible')
+  assert.equal(driveHidden.contentsVisibility('recycle'), 'visible')
+
+  // Hidden and protected targets still refuse drops.
+  assert.equal(driveHidden.contentsVisibility(disk), 'hidden')
+  assert.equal(driveHidden.contentsVisibility(root), 'hidden')
+  const visible = createVirtualFileSystem(state, { [disk]: true, [root]: true })
+  assert.equal(visible.contentsVisibility(system32), 'protected')
+  assert.equal(visible.contentsVisibility(drivers), 'protected')
+})
