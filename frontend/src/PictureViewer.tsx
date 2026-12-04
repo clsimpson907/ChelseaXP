@@ -48,6 +48,7 @@ export default function PictureViewer({ photos, initialIndex, active, onPhotoCha
     Math.max(1, viewportSize.width - stagePadding) / rotatedWidth,
     Math.max(1, viewportSize.height - stagePadding) / rotatedHeight,
   ) : 1
+  // Fit follows the viewport as you resize. A manual zoom keeps the chosen scale.
   const scale = zoom ?? fit
   const minZoom = Math.min(.05, fit)
   const stageWidth = Math.ceil(rotatedWidth * scale) + stagePadding

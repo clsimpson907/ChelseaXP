@@ -211,6 +211,7 @@ export default function DocumentExplorer({
   const showSearchResults = Boolean(activeSearch || searchWelcome)
   const filmstripAvailable = isPictureFolder && !showSearchResults
   const viewLocation = showSearchResults ? 'search-results' : locationId
+  // Changing a view here belongs to this location in this Explorer window.
   const view = viewPreferences[viewLocation] ?? (filmstripAvailable ? 'Filmstrip' : 'Icons')
   const caption = showSearchResults ? 'Search Results' : location.name
   const captionIcon = showSearchResults ? 'search-results' : location.icon
@@ -266,6 +267,7 @@ export default function DocumentExplorer({
   }
 
   const selected = entries.find((entry) => entry.id === selection)
+  // Filmstrip previews the first picture on arrival and the first picture inside a selected folder.
   const previewItem = view === 'Filmstrip' ? selected ?? entries.find(photoSource) : undefined
   const preview = previewItem?.folder ? folderPhotos(previewItem.folder)[0] : previewItem
   const previewSource = photoSource(preview)

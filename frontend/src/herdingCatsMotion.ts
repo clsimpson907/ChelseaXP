@@ -49,6 +49,7 @@ export function catSpeed(elapsed: number) {
 }
 
 export function nextSpawnAfterReturn(elapsed: number, scheduled: number, catCount: number) {
+  // Freeing a slot at the cap starts a full wait. Returning a second cat keeps that deadline.
   return catCount === maxCats ? elapsed + catSpawnInterval : scheduled
 }
 
@@ -167,6 +168,7 @@ type CatStep = {
 }
 
 export function stepCats(cats: Cat[], { targets, heldCat, elapsed, distance, area }: CatStep) {
+  // Match the actual icon as well as the item ID so a second view can't inherit a shred timer.
   const currentTargets = cats.map(({ id: catId, work }) => {
     if (!work || catId === heldCat) return
     return targets.find(({ id, surface }) => id === work.target && surface === work.surface)

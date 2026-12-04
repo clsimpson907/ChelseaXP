@@ -58,6 +58,7 @@ function removeRecoveredItems(entry: DeletedFolder, recovered: Set<string>): Del
 }
 
 export function repairVirtualFiles(state: FolderState, mode: 'round' | 'crash', now: number): FolderState {
+  // Closing the portal undoes cat damage. A crash also rebuilds the original system layout.
   return mode === 'crash' ? restoreBuiltIns(state) : restoreShreddedItems(state, now)
 }
 
@@ -143,6 +144,7 @@ function restoreShreddedItems(state: FolderState, now: number): FolderState {
     if (isFile(item) ? files.has(item.id) : folders.has(item.id) || Object.hasOwn(fixedLocations, item.id)) return
 
     restoring.add(item.id)
+    // Recover a shredded parent first so its contents follow it even if it needs a new name.
     const originalParent = originals.get(item.id)?.parent
     const parent = ensureFolder(item.parent) ? item.parent
       : originalParent && ensureFolder(originalParent) ? originalParent : 'desktop'

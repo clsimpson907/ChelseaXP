@@ -1,31 +1,35 @@
 # ChelseaXP
 
-ChelseaXP is my developer portfolio, built as a Windows XP-inspired desktop with a Windows Mobile-style interface on phones. It uses my Bryce sunset artwork, a pink and lavender shell, and a cat who has agreed to supervise file searches.
+ChelseaXP is my developer portfolio dressed up as the Windows XP desktop I wanted in 2006. On phones it gets a Windows Mobile-style Today screen. I made the sunset in Bryce, recorded the sound effects myself, and put Birby in charge of Search. The cats in charge of file deletion appointed themselves.
 
 [Open ChelseaXP](https://chelseaxp.party) · [Read the user guide](docs/user-guide.md)
 
 ## Current baseline
 
-This document describes source commit `42d882a` on `fix/bugfixes`, reviewed on November 19, 2026. The Happy Fun Pack was merged to main in PR #39. The branch adds quiet published-complaint loading, shared virtual file-system data, corrected Run filtering, and consistent dialog title sizing. Production deployment of these branch fixes has not been verified.
+I checked the code on `main` at `122f0ca` on December 4, 2026. The picture galleries and sounds landed in PR #42, Herding Cats in PR #43, and the desktop text-selection fix in PR #44. This is a source baseline for the docs. Check the live site separately for a release.
 
-The planning folder contains the project steering document and product specification. The steering document records collaboration and design decisions. The specification describes the implemented product and its verification criteria. This README owns engineering setup, configuration, API contracts, and deployment instructions. The user guide owns visitor instructions and is also rendered inside Help and Support.
+Start with the [user guide](docs/user-guide.md) if you’re here to play with the desktop. The site’s Help and Support Center reads that same guide. This README covers setup, API contracts, and deployment. I keep the versioned spec, steering notes, and current project status in the workspace’s PlanningDocs folder.
 
 ## Features and architecture
 
 | Area | Current behavior |
 | --- | --- |
 | Desktop shell | About Me at startup, Start menu, per-window taskbar buttons, overlapping windows, drag, resize, minimize, maximize, restore, and close |
-| Virtual files | Shared folder and file data for Desktop, Explorer, Run, and Browse. Session mutations reset on reload |
-| Explorer | History, address navigation, five views, Birby search, Favorites, session folder management, and Recycle Bin |
+| Virtual files | Desktop, Explorer, Run, and Browse use the same files for the current visit. Shredding and blue-screen repair use that same state |
+| Explorer | History, address navigation, per-folder views, Birby search, Favorites, folder management, and Recycle Bin |
+| My Pictures | Wallpapers, Pranks, and up to four session photos from CATAAS. Filmstrip previews folder photos. Picture and Fax Viewer has zoom, rotation, and a slideshow |
+| Sound | Starts muted. The desktop taskbar and phone status bar share volume and mute controls for my recorded sounds |
 | Run | Supported virtual targets by name or path. History contains programs successfully launched through Run in the current visit |
 | Browse | Reusable virtual picker with caller-supplied entries, places, filters, selection callback, and optional folder creation |
-| Happy Fun Pack | Capped forkbomb.exe pop-up game in Downloads with shared window controls and 0.85–1.15-second spawn delays |
+| Games | forkbomb.exe in Downloads and Herding Cats on the desktop. Cats can navigate Explorer, move windows out of the way, and shred virtual files |
+| System repair | Deleting ChelseaXP or system32, or letting a cat finish shredding system32, triggers a simulated blue screen. Repair restores built-in files and preserves the player’s creations |
 | Phone | Today, 2006 Calendar, Programs, About Me, LinkedIn, Control Panel, Help, Complaints, and program-only Run |
+| Help and Support | Grouped home and article sidebar from the user guide, plus Search, Index, Favorites, and History on desktop |
 | Complaints | Anonymous submission, SQL quota enforcement, private storage, Resend notification attempt, and shared blue-screen feedback |
 | Complaints Department | Entra sign-in, assigned Admin and Moderator roles, draft/redaction tools, and publication of public copies |
 | Published complaints | Anonymous reading through Recycle Bin, quiet prefetch and refresh, bounded transient retries, and cached results |
 
-File Explorer, file search, and Run’s Browse picker are desktop-only. The public résumé remains pending. LoveLife integrations, galleries, Magic 8 Ball, and additional themes remain future work.
+File Explorer, the galleries, Birby’s file search, Run’s Browse picker, and both games are desktop features. The public résumé and the LoveLife, Magic 8 Ball, and additional theme ideas are still on my list.
 
 React, TypeScript, and Vite run the frontend. ASP.NET Core .NET 11 runs the API. Entity Framework Core accesses Azure SQL. Resend handles notification email. Microsoft Entra External ID authenticates invited reviewers. Azure Static Web Apps hosts the frontend, Azure Container Apps hosts the API, GitHub holds source and API images, Azure Pipelines builds and deploys the frontend, and Cloudflare manages DNS.
 
@@ -33,9 +37,13 @@ React, TypeScript, and Vite run the frontend. ASP.NET Core .NET 11 runs the API.
 
 - `virtualFileSystem.ts` derives folders, files, paths, profile aliases, and Desktop membership from the shared session state. Views apply their own filters.
 - `recycleFolders.ts` contains move, recycle, restore, and Favorites operations. `explorerLocations.ts` supplies built-in locations and shared folder-creation rules.
+- `virtualRecovery.ts` handles the two ways you can clean up after the cats. Closing the portal restores shred damage in place. Blue-screen repair starts from the built-in files and folders, then merges back your surviving and cat-shredded creations.
+- `HerdingCatsRound.tsx` runs the animation loop. `herdingCatsMotion.ts` owns the timing and target priority. `herdingCatsTargets.ts` and `herdingCatsNavigation.ts` connect the cats to the same windows and controls you use.
 - `WindowTitleBar`, `WindowControls`, `DialogFrame`, and the `window-frame` class share window chrome. `BlueScreen` supplies the crash layout.
 - `useNavigation`, `NavigationHistory`, `AddressPicker`, `ToolbarDropdown`, and `ChromeOverflow` supply navigation and menus.
 - `BrowseDialog` is independent of Run’s launch behavior. `RunDialog` adapts Run targets to it.
+- `pictureFiles.ts` registers local photos and `sessionCats.ts` supplies the optional CATAAS photos. Each viewer uses a playlist from the folder the picture belongs to.
+- `siteSounds.ts` loads and plays clips through a shared gain control. `SoundControls.tsx` puts the same settings on desktop and phone.
 - `publishedComplaints.ts` owns the in-memory public complaint cache, subscriptions, pagination, and shared in-flight refresh.
 
 New built-in files require an explicit choice to enter the default Favorites list.
@@ -83,11 +91,11 @@ dotnet build backend/ChelseaXP.Api --configuration Release
 dotnet test backend/ChelseaXP.Api.Tests
 ```
 
-The frontend has lint and build scripts. Run the focused frontend cache regressions with `node --test frontend/tests/*.test.mjs`; CI also runs them. Verify affected desktop and touch-phone journeys in a browser.
+Run the frontend regressions with `node --test frontend/tests/*.test.mjs`. They cover complaint caching, folder visibility, cat motion, and recovery. CI runs them too. Check affected desktop and touch-phone paths in a browser, especially focus and anything animated near an edge.
 
 Azure Pipelines runs frontend lint/build, publishes the API, smoke-tests its health endpoint, and saves both outputs as artifacts. The pipeline runs the backend regression suite before publishing artifacts; test failures prevent deployment. The separate GitHub image workflow also smoke-tests the built container.
 
-The guide is imported by `HelpCenter.tsx`. Keep its `##` topic headings usable for navigation and preserve exact titles used by existing help links, including **Using Run** and **Complaint privacy notice**. Its renderer supports paragraphs, simple lists, bold text, inline code, and two-column tables.
+The guide uses `##` for Help groups and `###` for articles. `HelpCenter.tsx` uses those headings for Home, the article sidebar, and the flat Search and Index lists. Keep the exact article titles used by in-site links, including **Using Run** and **Complaint privacy notice**. Article bodies support paragraphs, simple lists, bold text, inline code, and two-column tables.
 
 ## Complaint services
 
@@ -152,7 +160,11 @@ Private complaint rows retain the supplied name/email, IP address, subject, mess
 | `POST /api/complaints/review/{id}/draft` | Save valid subject/message draft with the detail version, returning the new version on success |
 | `POST /api/complaints/review/{id}/publish` | Atomically publish the supplied approved subject/message with the detail version, 204 on success |
 
-Review routes require the ComplaintReviewer policy. Missing records return 404. Published items reject further draft edits. Competing updates can return 409. The public list and review responses use `Cache-Control: no-store`. The process has separate fixed-window throttles: 20 status checks, 120 public-list requests, and 60 submission requests per minute. Public reads cannot consume the status-check allowance.
+Review routes require the ComplaintReviewer policy. Missing records return 404. Published items reject further draft edits. Review writes require the `version` from the private detail response. Stale or missing versions return 409, and a successful draft save returns the version for the next write. Publish saves the approved text and publication status together.
+
+Public pages return subject and message only. Send the opaque `X-Next-Cursor` header value as `cursor` for the next page. An invalid cursor, or a cursor with a nonzero `offset`, returns 400. Legacy offset requests are still supported.
+
+The public list and review responses use `Cache-Control: no-store`. The process uses separate per-minute throttles for 20 status checks, 120 public-list requests, and 60 submissions. CORS exposes `Retry-After` and `X-Next-Cursor` to the browser.
 
 ### Quiet public loading
 
@@ -162,7 +174,7 @@ Each page request has a 20-second timeout and at most three attempts. Network fa
 
 The folder stays visually quiet. Initial failure can leave it empty. There is no public loading screen or error banner. A new folder visit can retry after the failed refresh finishes.
 
-This first request can give the API and SQL a head start, but the branch contains no Azure keep-alive job or minimum-replica change. Actual container cold-start and SQL wake-up behavior still needs production verification. Local review preview bypasses the remote public-list fetch.
+The startup request gives the API and SQL a head start. For a slow or empty first load, use API logs and request timing to tell whether the delay is in Container Apps, SQL, or the network. Local review preview uses browser sample data.
 
 ## Complaints Department sign-in
 
@@ -213,6 +225,8 @@ From GitHub **Actions**, manually run **Publish API image** on main. It builds a
 
 For configuration-only changes, the existing documented Azure Portal route is **chelseaxp-api → Revisions and replicas → Create new revision**. Edit the container’s environment variables and create the revision using its current image. Verify the labels in the current portal before using the walkthrough.
 
+For API contract changes, publish the compatible API revision before merging the frontend that depends on it. The frontend deploys from main automatically, and the API image workflow runs manually. Reload older review clients after a contract change.
+
 ## Troubleshooting and release verification
 
 - If the public complaints folder is empty, inspect its anonymous published-list request and API logs. The UI intentionally hides refresh failures.
@@ -226,12 +240,6 @@ For configuration-only changes, the existing documented Azure Portal route is **
 
 Maintain the free-first cost target. The approved database direction is Azure SQL Database Free, subject to actual eligibility and configuration. Keep its free-allowance exhaustion behavior set to auto-pause when available, and verify that automatic paid overage is disabled. Any paid resources, always-on changes, or production deployment require the agreed approval.
 
-## Visual assets
+## Credits
 
-The folder, mail, document, toolbar, drive, Run, and other XP icons come from the Windows XP High Resolution Icon Pack by the creator of [GUI Archive](https://guiarchive.blogspot.com/). LinkedIn branding belongs to LinkedIn. The sunset wallpaper is Chelsea’s original Bryce artwork. The forkbomb meme was supplied by Chelsea.
-
-See [Credits.txt](frontend/src/credits.txt) for the in-site credits, including the Start paw and Birby artwork.
-
-Review writes require the `version` returned with private details. Stale or missing versions cannot publish or overwrite drafts. Deploy the API and frontend together for this contract change; older review clients must reload.
-
-Public pagination returns subject/message arrays and an optional `X-Next-Cursor` response header. Send that opaque value as `cursor` for the next page. New publications do not shift an in-progress traversal. Legacy offset requests remain supported; deploy the cursor-aware API before the updated frontend.
+I made the Bryce sunset, took the prank photos, and recorded the sounds. The XP icons come from the Windows XP High Resolution Icon Pack by the creator of GUI Archive. Open **My Documents → Credits.txt** on the site for the full list. [GUI Archive](https://guiarchive.blogspot.com/) · [Credits.txt](frontend/src/credits.txt)

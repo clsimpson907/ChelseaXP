@@ -14,6 +14,7 @@ const imageTypes = new Map([
 let sessionCats: Promise<SessionFile[]> | undefined
 
 export function loadSessionCats() {
+  // Keep the same set across Explorer windows. An unavailable service leaves the gallery empty.
   return sessionCats ??= drawCats().catch(() => [])
 }
 

@@ -37,6 +37,7 @@ export function useSiteSounds() {
     current.current = next
     setSettings(next)
 
+    // The volume control supplies the user gesture browsers need before audio can start.
     let active = engine.current
     if (!next.muted && !active && typeof AudioContext !== 'undefined') {
       const context = new AudioContext()
@@ -60,6 +61,7 @@ export function useSiteSounds() {
 
     let cancelled = false
     let source: AudioBufferSourceNode | undefined
+    // Mute or dialog dismissal can happen while the clip is still loading.
     void Promise.all([loadClip(active, name), active.context.resume()]).then(([buffer]) => {
       if (cancelled || engine.current !== active || current.current.muted || current.current.volume === 0) return
       const clip = active.context.createBufferSource()

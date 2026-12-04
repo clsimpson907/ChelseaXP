@@ -34,6 +34,7 @@ export function useWindowDrag<Action extends string>({ measure, canStart = () =>
     const bounds = measure()
     if (!bounds) return
 
+    // Keep the starting bounds for this drag so reversing direction doesn't accumulate error.
     drag.current = { action, pointer: event.pointerId, x: event.clientX, y: event.clientY, bounds }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
