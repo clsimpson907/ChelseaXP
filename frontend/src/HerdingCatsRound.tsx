@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { measureWindow } from './useWindowDrag'
-import { catSize, catSpeed, catSpawnInterval, firstSpawnDelay, keepCatOnDesktop, maxCats, spawnCat, stepCats, type Cat } from './herdingCatsMotion'
+import { catSize, catSpeed, catSpawnInterval, keepCatOnDesktop, maxCats, nextSpawnAfterReturn, spawnCat, stepCats, type Cat } from './herdingCatsMotion'
 import { catTargets } from './herdingCatsTargets'
 import type { WindowMovement } from './DesktopWindow'
 import type { SystemRoute } from './herdingCatsNavigation'
@@ -21,6 +21,7 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
 }) {
   const layer = useRef<HTMLDivElement>(null)
   const cats = useRef<Cat[]>([])
+  const spawnClock = useRef({ startedAt: 0, nextSpawn: catSpawnInterval })
   const grab = useRef<Grab | null>(null)
   const [visibleCats, setVisibleCats] = useState<Cat[]>([])
   const [heldCat, setHeldCat] = useState<number | null>(null)
@@ -35,20 +36,20 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
   })
 
   useEffect(() => {
-    const startedAt = performance.now()
-    let previous = startedAt
-    let nextSpawn = firstSpawnDelay
+    const clock = { startedAt: performance.now(), nextSpawn: catSpawnInterval }
+    spawnClock.current = clock
+    let previous = clock.startedAt
     let nextId = 0
     let frame: number
     const pendingRemoval = new Set<string>()
 
     function animate(now: number) {
       const area = desktop.current
-      const elapsed = now - startedAt
+      const elapsed = now - clock.startedAt
       const distance = catSpeed(elapsed) * Math.min(now - previous, 50) / 1000
       previous = now
 
-      if (area && (cats.current.length || elapsed >= nextSpawn)) {
+      if (area && (cats.current.length || elapsed >= clock.nextSpawn)) {
         const bounds = { width: area.clientWidth, height: area.clientHeight }
         const current = cats.current
         let updated = current
@@ -80,12 +81,12 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
           }
         }
         const opening = portal.current
-        if (elapsed >= nextSpawn && updated.length < maxCats && opening?.getClientRects().length) {
+        if (elapsed >= clock.nextSpawn && updated.length < maxCats && opening?.getClientRects().length) {
           const portalBounds = measureWindow(opening, area)
           if (portalBounds && portalBounds.width > 0 && portalBounds.height > 0) {
             const cat = spawnCat(nextId++, portalBounds, bounds, Math.random() * Math.PI * 2)
             updated = [...updated, { ...cat, huntAfter: elapsed + 350 }]
-            nextSpawn = elapsed + catSpawnInterval(elapsed)
+            clock.nextSpawn = elapsed + catSpawnInterval
           }
         }
         if (updated !== current) publishCats(updated)
@@ -132,8 +133,11 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
   }
 
   function returnCat(id: number) {
-    if (!cats.current.some((cat) => cat.id === id)) return
-    publishCats(cats.current.filter((cat) => cat.id !== id))
+    const current = cats.current
+    if (!current.some((cat) => cat.id === id)) return
+    const clock = spawnClock.current
+    clock.nextSpawn = nextSpawnAfterReturn(performance.now() - clock.startedAt, clock.nextSpawn, current.length)
+    publishCats(current.filter((cat) => cat.id !== id))
     onReturn()
   }
 

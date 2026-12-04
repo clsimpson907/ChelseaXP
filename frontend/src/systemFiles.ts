@@ -5,6 +5,14 @@ const root = 'chelseaxp-system'
 const system32Name = 'system32'
 export const system32FolderId = `folder-system-${system32Name}`
 
+export function isCriticalSystemFolder(id: string): id is typeof root | typeof system32FolderId {
+  return id === root || id === system32FolderId
+}
+
+export function hasSystem32InSystemFolder(folders: SessionFolder[]) {
+  return folders.some(({ id, parent }) => id === system32FolderId && parent === root)
+}
+
 function systemFolder(name: string, parent: FolderId = root, icon = 'folder'): SessionFolder {
   const prefix = parent === system32FolderId ? 'folder-system32-' : 'folder-system-'
   return {

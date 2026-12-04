@@ -17,6 +17,7 @@ import ChromeOverflow from './ChromeOverflow'
 import ExplorerMenuBar from './ExplorerMenuBar'
 import TaskPane, { TaskSection } from './TaskPane'
 import { canCreateFolder, pictureLocations, type FolderId, type SessionFolder } from './explorerLocations'
+import { system32FolderId } from './systemFiles'
 
 type Entry = { recyclable?: boolean; favoriteId?: string; modifiedAt?: number; id: string; name: string; icon: string; type: string; imageSrc?: string; textContent?: string; folder?: FolderId; file?: SessionFile['id']; open?: () => void }
 function isDrive(entry: Entry) {
@@ -507,6 +508,7 @@ export default function DocumentExplorer({
         </form> : <button type="button" className="explorer-item" aria-pressed={selection === entry.id}
           data-explorer-file={catsCanReachEntries ? entry.file : undefined}
           data-cat-folder={catsCanReachEntries && entry.folder && shreddableFolders.has(entry.folder) ? entry.folder : undefined}
+          data-cat-system32={isSystemRoot && catsCanReachEntries && entry.folder === system32FolderId ? entry.folder : undefined}
           data-cat-nav={entry.folder === 'disk' ? 'open-drive' : entry.folder === 'chelseaxp-system' ? 'open-system' : undefined}
           data-entry-id={view === 'Filmstrip' ? entry.id : undefined}
           data-drive={isDrive(entry) || undefined}

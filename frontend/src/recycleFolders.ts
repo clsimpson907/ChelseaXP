@@ -1,5 +1,5 @@
 import { fixedLocations, locations, premadeModifiedAt, type FolderId, type LocationId, type SessionFolder } from './explorerLocations.ts'
-import { system32FolderId } from './systemFiles.ts'
+import { hasSystem32InSystemFolder, isCriticalSystemFolder, system32FolderId } from './systemFiles.ts'
 
 export type SessionFile = {
   id: 'credits' | 'about' | 'linkedin' | 'forkbomb' | 'herding-cats' | `picture-${string}` | `system-${string}`
@@ -90,7 +90,7 @@ export function touchFolderPath(state: FolderState, id: FolderId, modifiedAt: nu
 export function shreddableFolderIds(folders: SessionFolder[]) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]))
   const eligible = new Set(byId.keys())
-  // A player can move system32 into another folder. Its ancestors must survive too.
+  // Keep system32 and its ancestors out of ordinary folder targeting.
   for (let folder = byId.get(system32FolderId); folder; folder = byId.get(folder.parent)) {
     eligible.delete(folder.id)
   }
@@ -115,6 +115,7 @@ function descendantFolders(folders: SessionFolder[], roots: FolderId[]) {
 export function shredVirtualItems(state: FolderState, ids: string[], now: number): FolderState {
   const targets = new Set(ids)
   const eligible = shreddableFolderIds(state.folders)
+  if (targets.has(system32FolderId) && hasSystem32InSystemFolder(state.folders)) eligible.add(system32FolderId)
   const roots = state.folders.filter(({ id }) => targets.has(id) && eligible.has(id))
   const descendants = descendantFolders(state.folders, roots.map(({ id }) => id))
   const removedFolders = new Set([...roots, ...descendants].map(({ id }) => id))
@@ -244,9 +245,10 @@ export function favoriteTargetId(state: FolderState, id: string) {
 }
 
 export function getDragActions(state: FolderState, id: string) {
-  const movable = state.folders.some((item) => item.id === id) || state.files.some((item) => item.id === id)
-  const recyclable = movable || state.favorites.some((item) => favoriteShortcutId(item.id) === id)
-  return { movable, recyclable, favoritable: Boolean(getFavoriteTarget(state, favoriteTargetId(state, id))) }
+  const moveDenied = isCriticalSystemFolder(id)
+  const movable = !moveDenied && (state.folders.some((item) => item.id === id) || state.files.some((item) => item.id === id))
+  const recyclable = movable || moveDenied || state.favorites.some((item) => favoriteShortcutId(item.id) === id)
+  return { movable, moveDenied, recyclable, favoritable: Boolean(getFavoriteTarget(state, favoriteTargetId(state, id))) }
 }
 
 export function isItemMoveDestination(id: FolderId) {
@@ -254,6 +256,7 @@ export function isItemMoveDestination(id: FolderId) {
 }
 
 export function moveItem(state: FolderState, id: string, destination: FolderId, now: number): FolderState {
+  if (isCriticalSystemFolder(id)) return state
   const item = [...state.folders, ...state.files].find((entry) => entry.id === id)
   if (!item || item.parent === destination ||
       !isItemMoveDestination(destination)) return state

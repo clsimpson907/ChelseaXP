@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { catSize, catSpeed, catSpawnInterval, catShredDuration, explorerExpansionOffsets, keepCatOnDesktop, moveCat, portalPushOffset, portalResizeOffset, spawnCat, stepCats } from '../src/herdingCatsMotion.ts'
+import { catSize, catSpeed, catSpawnInterval, catShredDuration, explorerExpansionOffsets, keepCatOnDesktop, maxCats, moveCat, nextSpawnAfterReturn, portalPushOffset, portalResizeOffset, spawnCat, stepCats } from '../src/herdingCatsMotion.ts'
 import { createRecoveryLog, shredVirtualItems } from '../src/recycleFolders.ts'
 
 const desktop = { width: 900, height: 600 }
 
-test('cat speed and spawn frequency ramp during the first 90 seconds, then level off', () => {
-  assert.deepEqual([0, 45_000, 90_000, 180_000].map(catSpeed), [110, 155, 200, 200])
-  assert.deepEqual([0, 45_000, 90_000, 180_000].map(catSpawnInterval), [8000, 6000, 4000, 4000])
+test('cat speed eases over 150 seconds and cats spawn one second apart up to the cap', () => {
+  assert.deepEqual([0, 37_500, 75_000, 112_500, 150_000, 180_000].map(catSpeed), [110, 124.0625, 155, 185.9375, 200, 200])
+  assert.equal(catSpawnInterval, 1000)
+  assert.equal(maxCats, 10)
+})
+
+test('returning a cat from a full round starts a fresh one-second wait', () => {
+  assert.equal(nextSpawnAfterReturn(45_000, 40_000, 10), 46_000)
+  const scheduled = nextSpawnAfterReturn(92_000, 90_500, 10)
+  assert.equal(scheduled, 93_000)
+  assert.equal(nextSpawnAfterReturn(92_500, scheduled, 9), scheduled)
 })
 
 test('cats spawn inside the portal facing outward and cycle through the three coats', () => {
@@ -103,6 +111,20 @@ test('one cat expands Explorer for a folder while another heads for the system r
   assert.equal(step.cats[0].work.finishAt, 3000)
   const withoutExpansion = stepCats(cats.slice(0, 2), { targets: [navigate, folder], elapsed: 0, distance: 2, area: desktop })
   assert.deepEqual(withoutExpansion.cats.map((cat) => cat.work.target), [folder.id, navigate.id])
+})
+
+test('only cats without another unclaimed target pick system32', () => {
+  const file = { id: 'credits', x: 150, y: 50 }
+  const folder = { id: 'folder-other', x: 900, y: 500, forFolder: true }
+  const system32 = { id: 'folder-system-system32', x: 48, y: 50, forSystem32: true }
+  const cats = [
+    { id: 0, coat: 'brown-tabby', x: 150, y: 50, vx: 1, vy: 0, work: { target: file.id, finishAt: 3000 } },
+    { id: 1, coat: 'calico', x: 48, y: 50, vx: 1, vy: 0 },
+    { id: 2, coat: 'tuxedo', x: 48, y: 50, vx: 1, vy: 0 },
+  ]
+  const step = stepCats(cats, { targets: [system32, file, folder], elapsed: 0, distance: 2, area: desktop })
+  assert.deepEqual(step.cats.map((cat) => cat.work.target), [file.id, folder.id, system32.id])
+  assert.deepEqual(step.shredded, [])
 })
 
 test('Explorer grows only along edges with room to expose more of the current scroll viewport', () => {

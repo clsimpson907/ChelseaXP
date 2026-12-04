@@ -24,7 +24,7 @@ import HelpCenter from './HelpCenter'
 import DocumentExplorer, { type DesktopItem } from './DocumentExplorer'
 import { locations, fixedLocations, movableLocations, premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations'
 import { pictureFiles } from './pictureFiles'
-import { system32FolderId, systemFiles, systemFolders } from './systemFiles'
+import { hasSystem32InSystemFolder, isCriticalSystemFolder, system32FolderId, systemFiles, systemFolders } from './systemFiles'
 import { loadSessionCats } from './sessionCats'
 import credits from './credits.txt?raw'
 import './desktop.css'
@@ -289,6 +289,7 @@ function DesktopSession() {
   }
 
   const [pendingRecycle, setPendingRecycle] = useState<string | null>(null)
+  const [moveDeniedName, setMoveDeniedName] = useState<string | null>(null)
   const [brokenShortcut, setBrokenShortcut] = useState<string | null>(null)
   const [copiedItem, setCopiedItem] = useState<string | null>(null)
 
@@ -445,11 +446,12 @@ function DesktopSession() {
 
   function deleteFolder(id: string, now: number) {
     setFolderState((state) => recycleFolder(state, id, now))
-    if (id === 'chelseaxp-system' || id === system32FolderId) {
-      const finishRound = Boolean(portalWindow)
-      if (portalWindow) setWindows((entries) => entries.filter((entry) => entry.instance !== portalWindow.instance))
-      setCrash({ cause: id, finishRound })
-    }
+    if (isCriticalSystemFolder(id)) startSystemCrash(id)
+  }
+
+  function startSystemCrash(cause: SystemFolderCrash) {
+    if (portalWindow) setWindows((entries) => entries.filter((entry) => entry.instance !== portalWindow.instance))
+    setCrash({ cause, finishRound: Boolean(portalWindow) })
   }
 
   function finishRepair() {
@@ -464,7 +466,11 @@ function DesktopSession() {
 
   function shredItems(ids: string[]) {
     const now = Date.now()
-    setFolderState((state) => shredVirtualItems(state, ids, now))
+    const lostSystem32 = portalWindow && ids.includes(system32FolderId) && hasSystem32InSystemFolder(sessionFolders) &&
+      fileSystem.canSeeContents('chelseaxp-system')
+    const targets = lostSystem32 ? ids : ids.filter((id) => id !== system32FolderId)
+    setFolderState((state) => shredVirtualItems(state, targets, now))
+    if (lostSystem32) startSystemCrash(system32FolderId)
     setSelectedShortcut((id) => id && ids.includes(id) ? null : id)
     setExplorerSelection((selection) => selection && ids.includes(selection.id) ? null : selection)
   }
@@ -474,6 +480,11 @@ function DesktopSession() {
   }
 
   function move(id: string, parent: FolderId, now: number) {
+    if (parent !== 'recycle' && parent !== 'favorites' && isCriticalSystemFolder(id)) {
+      const folder = fileSystem.folders[id]
+      if (folder) setMoveDeniedName(folder.name)
+      return
+    }
     if (!fileSystem.canSeeContents(parent)) return
     if (parent === 'recycle') {
       if (getDragActions(folderState, id).recyclable) setPendingRecycle(id)
@@ -666,7 +677,7 @@ function DesktopSession() {
   }))
   const shreddableFolders = shreddableFolderIds(sessionFolders)
   const systemItemsRemain = sessionFiles.some(({ parent }) => parent === 'chelseaxp-system') ||
-    sessionFolders.some(({ id, parent }) => parent === 'chelseaxp-system' && shreddableFolders.has(id))
+    sessionFolders.some(({ parent }) => parent === 'chelseaxp-system')
 
   return (
     <div className={`shell${phoneApp !== undefined ? ' shell--app-open' : ''}`} onPointerDown={(event) => {
@@ -707,6 +718,7 @@ function DesktopSession() {
         message="An error has occurred. The shortcut could not be opened."
         explanation={`“${brokenShortcut}” points to an item that is no longer available.`}
         code="0016 : SHORTCUT_TARGET_MISSING" onContinue={() => setBrokenShortcut(null)} />}
+      {moveDeniedName && <ExplorerItemDialog name={moveDeniedName} operation="move" onCancel={() => setMoveDeniedName(null)} />}
       {recycleTarget && <ExplorerItemDialog name={recycleTarget.name} isFolder={!('shortcut' in recycleTarget) && !('type' in recycleTarget)}
         onCancel={() => setPendingRecycle(null)}
         onConfirm={(event) => {

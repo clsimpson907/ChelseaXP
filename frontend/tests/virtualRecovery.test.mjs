@@ -185,6 +185,17 @@ test('shredding skips system32, its moved ancestors, and the fixed locations nee
   assert.deepEqual([...shredded.recovery.shredded.keys()], [sibling.id])
 })
 
+test('a cat can finish shredding system32 while another system file remains', () => {
+  const kernelFolder = folder(system32, system, 'system32')
+  const kernel = file('system-kernel', system32, 'kernel32.dll')
+  const other = file('system-other', system, 'setup.log')
+  const state = makeState([kernelFolder], [kernel, other])
+  const shredded = shredVirtualItems(state, [system32], 10)
+  assert.deepEqual(shredded.folders, [])
+  assert.deepEqual(shredded.files, [other])
+  assert.equal(shredded.recovery.shredded.get(kernel.id), kernel)
+})
+
 test('photos that arrive after their Cats folder is shredded appear when the portal closes', () => {
   const cats = folder('cats', 'pictures', 'Cats')
   const pictures = folder('pictures', 'documents', 'My Pictures')

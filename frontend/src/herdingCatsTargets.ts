@@ -1,9 +1,10 @@
-import { explorerExpansionOffsets, portalPushOffset, portalResizeOffset, type CatTarget } from './herdingCatsMotion'
+import { catTargetPriority, explorerExpansionOffsets, portalPushOffset, portalResizeOffset, type CatTarget } from './herdingCatsMotion'
 import { systemNavigationControl, type SystemRoute } from './herdingCatsNavigation'
 import { measureWindow } from './useWindowDrag'
 import type { WindowMovement } from './DesktopWindow'
 
 const windowSelector = '.app-window[data-window-instance]'
+type TargetPriority = Pick<CatTarget, 'forFolder' | 'forNavigation' | 'forSystem32'>
 
 export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLayer: HTMLElement | null,
   portalMinimumSize: WindowMovement['minimumSize'] | undefined, explorerMovements: ReadonlyMap<number, WindowMovement>,
@@ -12,7 +13,7 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
   const portalWindow = portal?.closest(windowSelector)
   const windowsWithFiles = new Set<Element>()
   const windowsWithItems = new Set<Element>()
-  const clippedItems: { id: string; control: HTMLElement; icon: Element; forFolder: boolean }[] = []
+  const clippedItems: { id: string; control: HTMLElement; icon: Element; priority: TargetPriority }[] = []
 
   function surfacesAt(x: number, y: number) {
     // The menu's click-away layer is transparent. Only the menu itself can cover a target.
@@ -44,19 +45,20 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
     return { blocker }
   }
 
-  function collectTargets(selector: string, forFolder: boolean) {
+  function collectTargets(selector: string, priority: TargetPriority = {}) {
     const targets: CatTarget[] = []
     const visible = new Set<string>()
-    const windowsWithTargets = forFolder ? new Set(windowsWithFiles) : windowsWithFiles
+    const windowsWithTargets = priority.forSystem32 ? new Set(windowsWithItems)
+      : priority.forFolder ? new Set(windowsWithFiles) : windowsWithFiles
     const blocked: { id: string; window: Element; icon: Element }[] = []
 
     for (const control of area.querySelectorAll<HTMLElement>(selector)) {
-      const id = control.dataset.desktopFile ?? control.dataset.explorerFile ?? control.dataset.catFolder
+      const id = control.dataset.desktopFile ?? control.dataset.explorerFile ?? control.dataset.catFolder ?? control.dataset.catSystem32
       const icon = control.querySelector('.explorer-folder-thumbnail, img')
       if (!id || !icon) continue
       const { point, blocker } = inspect(control, icon)
       if (point) {
-        targets.push({ id, ...point, surface: control, forFolder })
+        targets.push({ id, ...point, surface: control, ...priority })
         visible.add(id)
         const window = control.closest(windowSelector)
         if (window) {
@@ -64,10 +66,10 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
           windowsWithItems.add(window)
         }
       } else if (blocker) blocked.push({ id, window: blocker, icon })
-      else if (control.closest('.explorer-files')) clippedItems.push({ id, control, icon, forFolder })
+      else if (control.closest('.explorer-files')) clippedItems.push({ id, control, icon, priority })
     }
 
-    addBlockerTargets(targets, blocked.filter(({ id }) => !visible.has(id)), windowsWithTargets, { forFolder })
+    addBlockerTargets(targets, blocked.filter(({ id }) => !visible.has(id)), windowsWithTargets, priority)
     return targets
   }
 
@@ -76,7 +78,7 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
     const choices = new Map<number, { amount: number; target: CatTarget }>()
     const desktop = { width: area.clientWidth, height: area.clientHeight }
 
-    for (const { id, control, icon, forFolder } of clippedItems) {
+    for (const { id, control, icon, priority } of clippedItems) {
       if (exposed.has(id)) continue
       const window = control.closest<HTMLElement>(windowSelector)
       const scrollbox = control.closest<HTMLElement>('.explorer-items[data-view="Filmstrip"]') ?? control.closest<HTMLElement>('.explorer-files')
@@ -95,8 +97,12 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
       for (const offset of explorerExpansionOffsets(windowBounds, viewport, center, desktop)) {
         const amount = Math.abs(offset.dx) + Math.abs(offset.dy)
         const previous = choices.get(instance)
-        if (previous && (forFolder && !previous.target.forFolder ||
-          forFolder === previous.target.forFolder && amount >= previous.amount)) continue
+        const windowAction = { type: 'expand', instance, ...offset } as const
+        const rank = catTargetPriority({ ...priority, windowAction })
+        if (previous) {
+          const previousRank = catTargetPriority(previous.target)
+          if (rank > previousRank || (rank === previousRank && amount >= previous.amount)) continue
+        }
         const x = bounds.left + center.x + Math.min(0, offset.dx)
         const y = bounds.top + center.y + Math.min(0, offset.dy)
         const [front] = surfacesAt(x, y)
@@ -108,15 +114,14 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
         if (!edge) continue
         const { point } = inspect(edge)
         if (!point) continue
-        choices.set(instance, { amount, target: { id: `expand-window-${instance}`, ...point, surface: edge, forFolder,
-          windowAction: { type: 'expand', instance, ...offset } } })
+        choices.set(instance, { amount, target: { id: `expand-window-${instance}`, ...point, surface: edge, ...priority, windowAction } })
       }
     }
     return [...choices.values()].map(({ target }) => target)
   }
 
   function addBlockerTargets(targets: CatTarget[], blocked: { window: Element; icon: Element }[],
-    windowsWithTargets: Set<Element>, priority: Pick<CatTarget, 'forFolder' | 'forNavigation'>) {
+    windowsWithTargets: Set<Element>, priority: TargetPriority) {
     const checkedWindows = new Set<Element>()
     let portalActionAdded = false
     function addWindowTarget(window: Element, covered: Element) {
@@ -164,8 +169,9 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
   }
 
   const items = [
-    ...collectTargets('.shortcuts > [data-desktop-file], [data-explorer-file]', false),
-    ...collectTargets('[data-cat-folder]', true),
+    ...collectTargets('.shortcuts > [data-desktop-file], [data-explorer-file]'),
+    ...collectTargets('[data-cat-folder]', { forFolder: true }),
+    ...collectTargets('[data-cat-system32]', { forSystem32: true }),
   ]
   const targets = [...items, ...expansionTargets(items)]
   const control = systemRoute ? systemNavigationControl(area, systemRoute) : undefined

@@ -1,10 +1,11 @@
 import type { ResizeEdge } from './DesktopWindow'
 
 export const catSize = 64
-export const maxCats = 6
-export const firstSpawnDelay = 2000
+export const maxCats = 10
+export const catSpawnInterval = 1000
 
-const difficultyTime = 90_000
+const shredRampTime = 90_000
+const speedRampTime = 150_000
 const windowActionDelay = 350
 const coats = ['brown-tabby', 'calico', 'tuxedo'] as const
 
@@ -15,7 +16,7 @@ type PortalPush = { dx: number; dy: number }
 type ResizeOffset = PortalPush & { edge: ResizeEdge }
 type WindowAction = { type: 'close'; instance: number } | { type: 'navigate'; control: HTMLButtonElement }
   | ({ type: 'push' } & PortalPush) | ({ type: 'resize' } & ResizeOffset) | ({ type: 'expand'; instance: number } & ResizeOffset)
-export type CatTarget = Point & { id: string; surface?: Element; forFolder?: boolean; forNavigation?: boolean; windowAction?: WindowAction }
+export type CatTarget = Point & { id: string; surface?: Element; forFolder?: boolean; forNavigation?: boolean; forSystem32?: boolean; windowAction?: WindowAction }
 
 export type Cat = Point & {
   id: number
@@ -27,15 +28,17 @@ export type Cat = Point & {
 }
 
 export function catSpeed(elapsed: number) {
-  return 110 + 90 * Math.min(elapsed / difficultyTime, 1)
+  const progress = Math.max(0, Math.min(elapsed / speedRampTime, 1))
+  const eased = progress * progress * (3 - 2 * progress)
+  return 110 + 90 * eased
 }
 
-export function catSpawnInterval(elapsed: number) {
-  return 8000 - 4000 * Math.min(elapsed / difficultyTime, 1)
+export function nextSpawnAfterReturn(elapsed: number, scheduled: number, catCount: number) {
+  return catCount === maxCats ? elapsed + catSpawnInterval : scheduled
 }
 
 export function catShredDuration(elapsed: number) {
-  return 3000 - 2000 * Math.min(elapsed / difficultyTime, 1)
+  return 3000 - 2000 * Math.min(elapsed / shredRampTime, 1)
 }
 
 export function portalResizeOffset(portal: Portal, blocked: Point & Size, minimum: Size): ResizeOffset | undefined {
@@ -202,8 +205,7 @@ function closestUnclaimedTarget(cat: Cat, targets: CatTarget[], claimed: Set<str
   let bestDistance = Infinity
   for (const target of targets) {
     if (claimed.has(target.id)) continue
-    // Clear the way to files before pursuing folders, and prefer exposed icons within each group.
-    const priority = target.forNavigation ? 4 : (target.forFolder ? 2 : 0) + (target.windowAction ? 1 : 0)
+    const priority = catTargetPriority(target)
     const distance = (target.x - cat.x) ** 2 + (target.y - cat.y) ** 2
     if (priority < bestPriority || (priority === bestPriority && distance < bestDistance)) {
       bestPriority = priority
@@ -212,4 +214,10 @@ function closestUnclaimedTarget(cat: Cat, targets: CatTarget[], claimed: Set<str
     }
   }
   return closest
+}
+
+export function catTargetPriority(target: Pick<CatTarget, 'forFolder' | 'forNavigation' | 'forSystem32' | 'windowAction'>) {
+  if (target.forSystem32) return 5
+  if (target.forNavigation) return 4
+  return (target.forFolder ? 2 : 0) + (target.windowAction ? 1 : 0)
 }

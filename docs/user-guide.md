@@ -44,7 +44,7 @@ Open **Start → My Documents** for Downloads, project notes, and Credits.txt. O
 
 **Local Disk (C:)** initially hides its contents. Select **Show the contents of this drive**, then open **ChelseaXP** and select **Show the contents of this folder**. Either location can be hidden again from **System Tasks**. Hiding the drive leaves any already-open **ChelseaXP** window as it is. The subfolders inside **ChelseaXP**, including **system32**, keep their contents hidden. Some files directly inside **ChelseaXP**, such as **win.ini**, open in Notepad. Credits.txt also opens in its own Notepad window. The floppy and CD drives ask you to insert a disk.
 
-Deleting the virtual **ChelseaXP** or **system32** folder brings up a simulated blue screen. Press any key or click to repair the desktop. Built-in files and folders return to their original names, locations, and contents. Items you created stay where you put them, including inside a built-in folder that moves back. The repair brings back items the cats shredded. Any item you created and chose to delete stays deleted. If an item you created shares a name with a built-in item in the same folder, it gets the first available number, such as **Notes(1)** or **Notes(1).txt**. If Herding Cats was running, you see your final score after the repair.
+Explorer shows an access denied popup if you try to move **ChelseaXP** or **system32**. Deleting either folder brings up a simulated blue screen. Press any key or click to repair the desktop. Built-in files and folders return to their original names, locations, and contents. Items you created stay where you put them, including inside a built-in folder that moves back. The repair brings back items the cats shredded. Any item you created and chose to delete stays deleted. If an item you created shares a name with a built-in item in the same folder, it gets the first available number, such as **Notes(1)** or **Notes(1).txt**. If Herding Cats was running, you see your final score after the repair.
 
 ## Searching with Birby
 
@@ -134,6 +134,10 @@ A dust cloud means a cat is shredding an item on the desktop or in Explorer. Whe
 When a cat runs out of unclaimed targets, it can head toward the system files while the others finish shredding. Cats use **Start → My Computer → Local Disk (C:) → ChelseaXP** and reveal the drive and system folder using the same buttons you use. If ChelseaXP is minimized, they use its taskbar button to bring it back. Closing Explorer or hiding either location makes them work their way back to the system files.
 
 An idle cat can pull an Explorer edge outward to reveal a clipped file or eligible folder. Picking up the cat interrupts it, and your drag takes priority while you’re resizing.
+
+An idle cat can go after **system32** once it has no other reachable, unclaimed target. If a cat finishes shredding it, ChelseaXP shows a blue screen. Continue to repair the desktop and see your final score.
+
+Cats spawn once a second. The portal can have up to ten cats out at once, including any cat you’re holding. Returning a cat when the round is full starts a fresh one-second wait.
 
 ## Using Control Panel
 
