@@ -145,6 +145,21 @@ a { color: #642989; }
 /* The layer sits beside .desktop, not inside it, so clip it here. Otherwise animated sprites that
    overhang the left or right edge extend the page and add a scrollbar. */
 .herding-cats-layer { position: absolute; inset: 0 0 var(--taskbar-height); z-index: 4; overflow: hidden; pointer-events: none; }
+/* Like Windows XP, the desktop, icons, menus and window chrome cannot be highlighted.
+   Documents and text fields opt back in. */
+.shell { user-select: none; -webkit-user-select: none; }
+.shell :is(.notepad-text, .help-article, .profile-main, .published-complaint-message,
+  .complaint-reading-pane > h2, .complaint-original-message, input, textarea) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* During a Herding Cats round, fast clicks and drags would highlight cats and text, so documents opt
+   out as well. Text fields stay selectable so a text box that is already open keeps working. */
+.shell[data-herding-cats] :is(.notepad-text, .help-article, .profile-main, .published-complaint-message,
+  .complaint-reading-pane > h2, .complaint-original-message) {
+  user-select: none;
+  -webkit-user-select: none;
+}
 .herding-cat {
   position: absolute;
   inset: 0 auto auto 0;
@@ -2783,7 +2798,6 @@ a { color: #642989; }
 }
 
 .complaint-phone-actions button:disabled { opacity: .65; cursor: default; }
-.complaint-reading-pane > h2, .complaint-original-message { user-select: text; -webkit-user-select: text; }
 
 .control-panel:has(.complaint-review-preview, .xp-progress) > .explorer-menu-bar { display: none; }
 .complaint-review-preview > .explorer-menu-bar { flex: none; }
