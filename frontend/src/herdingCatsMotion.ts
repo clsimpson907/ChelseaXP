@@ -196,10 +196,9 @@ export function stepCats(cats: Cat[], { targets, heldCat, elapsed, distance, are
     const remaining = Math.hypot(dx, dy)
     if (remaining <= distance) {
       if (target.windowAction) {
-        if (target.windowAction.type !== 'close') {
-          const actionAt = (current && cat.work?.actionAt) ?? elapsed + windowActionDelay
-          if (elapsed < actionAt) return { ...cat, ...position, work: { target: target.id, surface: target.surface, actionAt } }
-        }
+        // Every window action waits, so the target scan is refreshed before the cat commits.
+        const actionAt = (current && cat.work?.actionAt) ?? elapsed + windowActionDelay
+        if (elapsed < actionAt) return { ...cat, ...position, work: { target: target.id, surface: target.surface, actionAt } }
         windowActions.push({ id: target.id, action: target.windowAction })
         return { ...cat, ...position, work: undefined }
       }
