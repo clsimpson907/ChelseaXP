@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react'
 import BlueScreen from './BlueScreen'
 import WindowControls from './WindowControls'
 import WindowTitleBar from './WindowTitleBar'
+import { measureWindow, moveWindow, useWindowDrag, type WindowBounds } from './useWindowDrag'
 import meme from './forkbomb-meme.png'
 import './forkbomb.css'
 
@@ -107,6 +108,45 @@ function createPopups(width: number, height: number) {
   return positions
 }
 
+function ForkBombPopup({ popup, origin, workspace, onMinimize, onToggleMaximize, onClose }: {
+  popup: Popup
+  origin: ReturnType<typeof createPopups>[number]
+  workspace: RefObject<HTMLDialogElement | null>
+  onMinimize: () => void
+  onToggleMaximize: () => void
+  onClose: () => void
+}) {
+  const { id, minimized, maximized } = popup
+  const frame = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState<Pick<WindowBounds, 'x' | 'y'> | null>(null)
+  const { begin, update, end } = useWindowDrag<'move'>({
+    measure: () => measureWindow(frame.current, workspace.current),
+    canStart: () => !maximized,
+    onDrag: (_action, start, dx, dy) => {
+      const area = workspace.current
+      if (area) setPosition(moveWindow(start, dx, dy, area))
+    },
+  })
+
+  const style = position ? {
+    ...origin,
+    left: `clamp(0px, ${position.x}px, calc(100% - ${origin.width}))`,
+    top: `clamp(0px, ${position.y}px, calc(100% - ${origin.height}))`,
+  } : origin
+
+  return (
+    <div ref={frame} className="window-frame forkbomb-popup" data-popup={id} data-maximized={maximized || undefined}
+      hidden={minimized} style={maximized ? undefined : style} onPointerUp={end} onPointerCancel={end}>
+      <WindowTitleBar title="forkbomb.exe"
+        onPointerDown={(event) => begin(event, 'move')} onPointerMove={update} onLostPointerCapture={end}>
+        <WindowControls title={`forkbomb.exe window ${id + 1}`} maximized={Boolean(maximized)}
+          onMinimize={onMinimize} onToggleMaximize={onToggleMaximize} onClose={onClose} />
+      </WindowTitleBar>
+      <img src={meme} alt="I don’t know what I expected." width="500" height="288" />
+    </div>
+  )
+}
+
 export default function ForkBomb({ onContinue }: { onContinue: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const focusTarget = useRef<string | null>(null)
@@ -160,29 +200,24 @@ export default function ForkBomb({ onContinue }: { onContinue: () => void }) {
         onContinue()
       }}>
       <p className="forkbomb-caption" id="forkbomb-instructions">Close all windows before they fill the desktop.</p>
-      {game.popups.filter(({ minimized }) => !minimized).map(({ id, slot, maximized }) => (
-        <div className="window-frame forkbomb-popup" data-popup={id} data-maximized={maximized || undefined}
-          key={id} style={maximized ? undefined : positions[slot]}>
-          <WindowTitleBar title="forkbomb.exe">
-            <WindowControls title={`forkbomb.exe window ${id + 1}`} maximized={Boolean(maximized)}
-              onMinimize={() => {
-                focusTarget.current = `[data-restore-popup="${id}"]`
-                dispatch({ type: 'minimize', id })
-              }}
-              onToggleMaximize={() => dispatch({ type: 'toggleMaximize', id })}
-              onClose={() => {
-                const next = game.popups.filter((popup) => popup.id !== id).at(-1)
-                if (next) {
-                  focusTarget.current = next.minimized
-                    ? `[data-restore-popup="${next.id}"]`
-                    : `[data-popup="${next.id}"] .window-close`
-                }
-                dispatch({ type: 'close', id })
-              }} />
-          </WindowTitleBar>
-          <img src={meme} alt="I don’t know what I expected." width="500" height="288" />
-        </div>
-      ))}
+      {game.popups.map((popup) => {
+        const { id, slot } = popup
+        return <ForkBombPopup key={id} popup={popup} origin={positions[slot]} workspace={dialog}
+          onMinimize={() => {
+            focusTarget.current = `[data-restore-popup="${id}"]`
+            dispatch({ type: 'minimize', id })
+          }}
+          onToggleMaximize={() => dispatch({ type: 'toggleMaximize', id })}
+          onClose={() => {
+            const next = game.popups.filter((other) => other.id !== id).at(-1)
+            if (next) {
+              focusTarget.current = next.minimized
+                ? `[data-restore-popup="${next.id}"]`
+                : `[data-popup="${next.id}"] .window-close`
+            }
+            dispatch({ type: 'close', id })
+          }} />
+      })}
       {game.popups.some(({ minimized }) => minimized) && (
         <div className="forkbomb-restore-strip" role="group" aria-label="Minimized pop-ups">
           {game.popups.filter(({ minimized }) => minimized).map(({ id }) => (

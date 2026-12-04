@@ -6,7 +6,7 @@ import ToolbarDropdown from './ToolbarDropdown'
 import { normalizeRunEntry, type RunTarget } from './runEntries'
 import { canCreateFolder, type FolderId } from './explorerLocations'
 
-export default function RunDialog({ targets, recent, recentDocuments, onRun, onClose, onHelp, onCreateFolder }: {
+export default function RunDialog({ targets, recent, recentDocuments, onRun, onClose, onHelp, onCreateFolder, folderContentsHidden }: {
   targets: RunTarget[]
   recent: string[]
   recentDocuments: string[]
@@ -14,6 +14,7 @@ export default function RunDialog({ targets, recent, recentDocuments, onRun, onC
   onClose: () => void
   onHelp: () => void
   onCreateFolder?: (parent: FolderId) => string
+  folderContentsHidden: (folder: FolderId) => boolean
 }) {
   const id = useId()
   const fieldAnchor = useRef<HTMLDivElement>(null)
@@ -30,7 +31,7 @@ export default function RunDialog({ targets, recent, recentDocuments, onRun, onC
   const browseTargets = browsing && onCreateFolder ? targets.filter((target) => target.path) : []
   const browseEntries: BrowseEntry[] = browseTargets.map(({ name, path, icon, parent, location, kind }) => ({
     id: location ?? path ?? name, parent: parent ?? null, name, icon,
-    kind,
+    kind, hiddenContents: location ? folderContentsHidden(location) : undefined,
   }))
   const recentFolder = 'recent-run-documents'
   const recentDocumentEntries = recentDocuments.flatMap((command) => {
@@ -86,7 +87,8 @@ export default function RunDialog({ targets, recent, recentDocuments, onRun, onC
         places={[{ id: recentFolder }, { id: 'desktop' }, { id: 'documents' }, { id: 'computer' }, { id: 'network', label: 'My Network' }]}
         filters={[{ label: 'Programs', matches: ({ kind }) => kind === 'program' }, { label: 'All files', matches: () => true }]}
         createFolder={{
-          allowed: (id) => id !== recentFolder && canCreateFolder(id as FolderId, id === 'disk'),
+          allowed: (id) => id !== recentFolder &&
+            canCreateFolder(id as FolderId, id === 'disk' || folderContentsHidden(id as FolderId)),
           create: (id) => onCreateFolder(id as FolderId),
         }}
         onClose={() => setBrowsing(false)} onHelp={onHelp}

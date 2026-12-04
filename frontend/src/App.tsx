@@ -1,15 +1,18 @@
-import { createVirtualFileSystem, type VirtualFileSystem, type VirtualEntry } from './virtualFileSystem'
+import { createVirtualFileSystem, type RevealableFolder, type VirtualFileSystem, type VirtualEntry } from './virtualFileSystem'
 import { refreshPublishedCopies } from './publishedComplaints'
 import RunDialog from './RunDialog'
 import { rememberRunEntry, type RunTarget } from './runEntries'
 import ExplorerItemDialog from './ExplorerItemDialog'
 import BlueScreen from './BlueScreen'
 import ForkBomb from './ForkBomb'
+import { HerdingCatsIntro, HerdingCatsScore } from './HerdingCatsDialogs'
+import HerdingCatsRound from './HerdingCatsRound'
 import { dragItem, dropItem } from './explorerDrag'
-import { deleteConfirmationIcon, favoriteShortcutId, favoriteTargetId, getDragActions, getFavoriteTarget, moveItem, recycleFolder, restoreFolder, touchFolderPath, type ExplorerFavorites, type FolderState, type SessionFile } from './recycleFolders'
+import { createRecoveryLog, deleteConfirmationIcon, favoriteShortcutId, favoriteTargetId, getDragActions, getFavoriteTarget, moveItem, recycleFolder, registerPremadeFiles, restoreFolder, shreddableFolderIds, shredVirtualItems, touchFolderPath, type ExplorerFavorites, type FolderState, type SessionFile } from './recycleFolders'
+import { repairVirtualFiles } from './virtualRecovery'
 import { reviewReturnKey } from './ComplaintReview'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import DesktopWindow from './DesktopWindow'
+import DesktopWindow, { type WindowMovement } from './DesktopWindow'
 import PhoneCalendar from './PhoneCalendar'
 import PictureViewer, { type ViewerPhoto } from './PictureViewer'
 import SoundControls from './SoundControls'
@@ -21,6 +24,7 @@ import HelpCenter from './HelpCenter'
 import DocumentExplorer, { type DesktopItem } from './DocumentExplorer'
 import { locations, fixedLocations, movableLocations, premadeModifiedAt, type FolderId, type SessionFolder } from './explorerLocations'
 import { pictureFiles } from './pictureFiles'
+import { hasSystem32InSystemFolder, isCriticalSystemFolder, system32FolderId, systemFiles, systemFolders } from './systemFiles'
 import { loadSessionCats } from './sessionCats'
 import credits from './credits.txt?raw'
 import './desktop.css'
@@ -35,6 +39,9 @@ const shortcuts = [
 const pictureViewer = {
   id: 'picture-viewer', label: 'Picture and Fax Viewer', icon: '/icons/picture-and-fax-viewer.png',
 } as const
+const herdingCats = {
+  id: 'herding-cats', label: 'Herding Cats', icon: '/icons/start-paw.svg',
+} as const
 
 const apps = [
   ...shortcuts,
@@ -42,12 +49,13 @@ const apps = [
   { id: 'help', label: 'Help and Support Center', icon: '/icons/help-and-support.png' },
   { id: 'notepad', label: 'Credits.txt - Notepad', icon: '/icons/document.png' },
   pictureViewer,
+  herdingCats,
 ] as const
 
 type AppId = (typeof apps)[number]['id']
 
 function isDesktopOnlyApp(id: string) {
-  return id === 'computer' || id === 'documents' || id === pictureViewer.id
+  return id === 'computer' || id === 'documents' || id === pictureViewer.id || id === herdingCats.id
 }
 type WindowEntry = {
   id: AppId
@@ -60,6 +68,7 @@ type WindowEntry = {
   controlPage?: 'complaints'
   helpTopic?: string
   search?: boolean
+  document?: string
   picture?: { photos: ViewerPhoto[]; initialIndex: number; returnTo?: number }
 }
 
@@ -77,8 +86,14 @@ const initialFiles: SessionFile[] = [
   { id: 'forkbomb', name: 'forkbomb.exe', icon: 'application-window', parent: 'downloads', type: 'Application', modifiedAt: premadeModifiedAt },
   { id: 'about', name: shortcuts[0].label, icon: shortcuts[0].icon, parent: 'desktop', type: 'Portfolio page', modifiedAt: premadeModifiedAt },
   { id: 'linkedin', name: 'LinkedIn', icon: '/icons/linkedin.png', parent: 'desktop', type: 'Internet link', modifiedAt: premadeModifiedAt },
+  { id: herdingCats.id, name: herdingCats.label, icon: herdingCats.icon, parent: 'desktop', type: 'Shortcut', modifiedAt: premadeModifiedAt },
   { id: 'credits', name: 'Credits.txt', icon: 'document', parent: 'documents', type: 'Text document', modifiedAt: premadeModifiedAt },
   ...pictureFiles,
+  ...systemFiles,
+]
+const initialFolders: SessionFolder[] = [
+  ...movableLocations.map((id) => ({ id, ...locations[id], modifiedAt: premadeModifiedAt })),
+  ...systemFolders,
 ]
 
 const phoneLayout = '(max-width: 700px) and (pointer: coarse) and (hover: none)'
@@ -108,18 +123,19 @@ function LinkedInShortcut({ onClick }: { onClick?: () => void }) {
   )
 }
 
-function AppContent({ entry, selection, setSelection, setCaption, open, close, active, explorerAvailable, fileSystem, desktopItems, sessionFolders, sessionFiles, openFile, move, addFolder, renameFolder, deleteFolder, recycleBin, favorites, drag }: {
+function AppContent({ entry, selection, setSelection, setCaption, open, close, active, explorerAvailable, fileSystem, setContentsVisible, desktopItems, sessionFolders, sessionFiles, openFile, move, addFolder, renameFolder, deleteFolder, recycleBin, favorites, drag }: {
   entry: WindowEntry
   selection: string | null
   setSelection: (id: string | null) => void
   fileSystem: VirtualFileSystem
+  setContentsVisible: (folder: RevealableFolder, visible: boolean) => void
   desktopItems: DesktopItem[]
   drag: (id: string) => ReturnType<typeof dragItem>
   favorites: ExplorerFavorites
   setCaption: (instance: number, caption: string, icon?: string) => void
   sessionFolders: SessionFolder[]
   sessionFiles: SessionFile[]
-  openFile: (id: SessionFile['id']) => void
+  openFile: (id: SessionFile['id'], openedFrom?: FolderId) => void
   move: (id: string, parent: FolderId, now: number) => void
   addFolder: (parent: FolderId) => SessionFolder
   renameFolder: (id: FolderId, name: string) => string | undefined
@@ -167,11 +183,13 @@ function AppContent({ entry, selection, setSelection, setCaption, open, close, a
       )
     case 'computer':
     case 'documents':
-      return <DocumentExplorer fileSystem={fileSystem} active={active} onCaptionChange={updateCaption} selection={selection} setSelection={setSelection} key={navigation} favorites={favorites} initialFolder={folder ?? id} initialSearch={entry.search} desktopItems={desktopItems} drag={drag}
+      return <DocumentExplorer fileSystem={fileSystem} setContentsVisible={setContentsVisible} active={active} onCaptionChange={updateCaption} selection={selection} setSelection={setSelection} key={navigation} favorites={favorites} initialFolder={folder ?? id} initialSearch={entry.search} desktopItems={desktopItems} drag={drag}
         sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={openFile} move={move} addFolder={addFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} recycleBin={recycleBin}
         openHelp={() => open('help')} openControlPanel={() => open('control')} />
     case 'notepad':
-      return <pre className="notepad-text">{credits}</pre>
+      return <pre className="notepad-text">{entry.document ?? credits}</pre>
+    case 'herding-cats':
+      return null
     case 'picture-viewer':
       return entry.picture && <PictureViewer photos={entry.picture.photos} initialIndex={entry.picture.initialIndex}
         active={active} onPhotoChange={(name) => updateCaption(`${name} - ${pictureViewer.label}`)} />
@@ -217,9 +235,20 @@ function LocalClock({ showDate = false, compact = false }: { showDate?: boolean;
   )
 }
 
+const systemFolderCrashes = {
+  'chelseaxp-system': {
+    explanation: 'The ChelseaXP system folder was deleted. Continue to repair your desktop.',
+    code: '0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED',
+  },
+  [system32FolderId]: {
+    explanation: 'The system32 folder was deleted. Continue to repair your desktop.',
+    code: '0017 : CHELSEAXP_SYSTEM32_DELETED',
+  },
+}
+type SystemFolderCrash = keyof typeof systemFolderCrashes
+
 export default function App() {
   const sounds = useSiteSounds()
-  const [crashed, setCrashed] = useState(false)
 
   useEffect(() => {
     void refreshPublishedCopies().catch(() => {})
@@ -227,37 +256,40 @@ export default function App() {
 
   return (
     <SiteSoundContext.Provider value={sounds}>
-      {crashed ? <BlueScreen
-        message="An error has occurred. ChelseaXP could not continue."
-        explanation="The ChelseaXP system folder was deleted. Your desktop will restart."
-        code="0006 : CHELSEAXP_SYSTEM_FOLDER_DELETED"
-        onContinue={() => {
-          sounds.playSound('startup')
-          setCrashed(false)
-        }} />
-        : <DesktopSession crash={() => setCrashed(true)} />}
+      <DesktopSession />
     </SiteSoundContext.Provider>
   )
 }
 
-function DesktopSession({ crash }: { crash: () => void }) {
+function DesktopSession() {
   const { playSound } = useSoundControls()
+  const [crash, setCrash] = useState<{ cause: SystemFolderCrash; finishRound: boolean } | null>(null)
   const [returningToReview] = useState(() => sessionStorage.getItem(reviewReturnKey) !== null)
   const [windows, setWindows] = useState<WindowEntry[]>(() => returningToReview
     ? [{ id: 'about', instance: 0, minimized: false }, { id: 'control', instance: 1, minimized: false, controlPage: 'complaints' }]
     : [{ id: 'about', instance: 0, minimized: false }])
   const [folderState, setFolderState] = useState<FolderState>(() => ({
-    folders: movableLocations.map((id) => ({ id, ...locations[id], modifiedAt: premadeModifiedAt })),
+    folders: initialFolders,
     files: initialFiles,
     trash: [],
     locationDates: {},
+    recovery: createRecoveryLog([...initialFolders, ...initialFiles]),
     favorites: [
       { id: 'documents', folder: 'documents', name: locations.documents.name, icon: locations.documents.icon },
       ...initialFiles.filter(({ id }) => id === 'about' || id === 'credits').map(({ id, name, icon }) => ({ id, name, icon })),
     ],
   }))
   const { folders: sessionFolders, files: sessionFiles, trash } = folderState
+  const [revealedFolders, setRevealedFolders] = useState<Record<RevealableFolder, boolean>>({
+    disk: false, 'chelseaxp-system': false,
+  })
+
+  function setContentsVisible(folder: RevealableFolder, visible: boolean) {
+    setRevealedFolders((current) => ({ ...current, [folder]: visible }))
+  }
+
   const [pendingRecycle, setPendingRecycle] = useState<string | null>(null)
+  const [moveDeniedName, setMoveDeniedName] = useState<string | null>(null)
   const [brokenShortcut, setBrokenShortcut] = useState<string | null>(null)
   const [copiedItem, setCopiedItem] = useState<string | null>(null)
 
@@ -321,9 +353,14 @@ function DesktopSession({ crash }: { crash: () => void }) {
   const [recentRunEntries, setRecentRunEntries] = useState<string[]>([])
   const [recentRunDocuments, setRecentRunDocuments] = useState<string[]>([])
   const [forkBombOpen, setForkBombOpen] = useState(false)
+  const [herdingCatsDialog, setHerdingCatsDialog] = useState<'intro' | 'score' | null>(null)
+  const [herdingCatsScore, setHerdingCatsScore] = useState(0)
   const [explorerSelection, setExplorerSelection] = useState<{ owner: string; id: string } | null>(null)
   const [selectedShortcut, setSelectedShortcut] = useState<string | null>(null)
   const desktop = useRef<HTMLElement>(null)
+  const catPortal = useRef<HTMLDivElement>(null)
+  const catPortalMovement = useRef<WindowMovement>(null)
+  const explorerMovements = useRef(new Map<number, WindowMovement>())
   const startButton = useRef<HTMLButtonElement>(null)
   const phoneStartButton = useRef<HTMLButtonElement>(null)
   const startProfileButton = useRef<HTMLButtonElement>(null)
@@ -338,14 +375,16 @@ function DesktopSession({ crash }: { crash: () => void }) {
       catsAdded.current = true
       if (!cats.length) return
       setFolderState((state) => {
-        if (state.folders.some(({ id }) => id === 'cats')) {
-          return { ...state, files: [...state.files, ...cats] }
+        const folderExists = state.folders.some(({ id }) => id === 'cats')
+        const recovery = registerPremadeFiles(state.recovery, cats, !folderExists && state.recovery.shredded.has('cats'))
+        if (folderExists) {
+          return { ...state, files: [...state.files, ...cats], recovery }
         }
         const removed = state.trash.find(({ root, descendants }) => root.id === 'cats' || descendants.some(({ id }) => id === 'cats'))
-        if (!removed) return state
         return {
           ...state,
-          trash: state.trash.map((entry) => entry === removed ? { ...entry, files: [...entry.files, ...cats] } : entry),
+          trash: removed ? state.trash.map((entry) => entry === removed ? { ...entry, files: [...entry.files, ...cats] } : entry) : state.trash,
+          recovery,
         }
       })
     })
@@ -353,6 +392,8 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }, [isPhone])
 
   const availableWindows = isPhone ? windows.filter(({ id }) => !isDesktopOnlyApp(id)) : windows
+  const portalWindow = availableWindows.find(({ id }) => id === herdingCats.id)
+  const portalDepth = availableWindows.length + 1
   const active = availableWindows.findLast((entry) => !entry.minimized)?.instance
   const phoneApp = isPhone && !phoneHome ? active : undefined
 
@@ -404,11 +445,38 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function deleteFolder(id: string, now: number) {
-    if (id === 'chelseaxp-system') {
-      crash()
-      return
-    }
     setFolderState((state) => recycleFolder(state, id, now))
+    if (isCriticalSystemFolder(id)) startSystemCrash(id)
+  }
+
+  function startSystemCrash(cause: SystemFolderCrash) {
+    if (portalWindow) setWindows((entries) => entries.filter((entry) => entry.instance !== portalWindow.instance))
+    setCrash({ cause, finishRound: Boolean(portalWindow) })
+  }
+
+  function finishRepair() {
+    if (!crash) return
+    // Runs from the blue screen's Continue button, never during render.
+    // oxlint-disable-next-line react/purity
+    const now = Date.now()
+    setFolderState((state) => repairVirtualFiles(state, 'crash', now))
+    playSound('startup')
+    if (crash.finishRound) setHerdingCatsDialog('score')
+    else if (active !== undefined) focusWindow(active)
+    setCrash(null)
+  }
+
+  function shredItems(ids: string[]) {
+    // Runs from the Herding Cats animation loop, never during render.
+    // oxlint-disable-next-line react/purity
+    const now = Date.now()
+    const lostSystem32 = portalWindow && ids.includes(system32FolderId) && hasSystem32InSystemFolder(sessionFolders) &&
+      fileSystem.canSeeContents('chelseaxp-system')
+    const targets = lostSystem32 ? ids : ids.filter((id) => id !== system32FolderId)
+    setFolderState((state) => shredVirtualItems(state, targets, now))
+    if (lostSystem32) startSystemCrash(system32FolderId)
+    setSelectedShortcut((id) => id && ids.includes(id) ? null : id)
+    setExplorerSelection((selection) => selection && ids.includes(selection.id) ? null : selection)
   }
 
   function drag(id: string) {
@@ -416,6 +484,13 @@ function DesktopSession({ crash }: { crash: () => void }) {
   }
 
   function move(id: string, parent: FolderId, now: number) {
+    if (parent !== 'recycle' && parent !== 'favorites' && isCriticalSystemFolder(id)) {
+      const folder = fileSystem.folders[id]
+      if (folder) setMoveDeniedName(folder.name)
+      return
+    }
+    // Check only the drop target. An open folder stays visible when an ancestor such as C: is hidden.
+    if (fileSystem.contentsVisibility(parent) !== 'visible') return
     if (parent === 'recycle') {
       if (getDragActions(folderState, id).recyclable) setPendingRecycle(id)
       return
@@ -441,8 +516,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
   function open(id: AppId, folder?: FolderId, controlPage?: 'complaints', helpTopic?: string, search?: boolean) {
     if (isPhone && isDesktopOnlyApp(id)) return
     const destinationId = folder ?? (id === 'documents' ? 'documents' : undefined)
-    if (destinationId && !Object.hasOwn(fixedLocations, destinationId) &&
-      !sessionFolders.some((item) => item.id === destinationId)) return
+    if (destinationId && !fileSystem.canBrowseFolder(destinationId)) return
     const existing = isPhone ? windows.findLast((entry) => entry.id === id) : undefined
     const instance = existing?.instance ?? nextWindowInstance++
     const entry = { ...existing, id, instance, minimized: false }
@@ -467,6 +541,12 @@ function DesktopSession({ crash }: { crash: () => void }) {
   function close(instance: number) {
     const closing = windows.find((entry) => entry.instance === instance)
     setWindows((entries) => entries.filter((entry) => entry.instance !== instance))
+    if (closing?.id === herdingCats.id) {
+      const now = Date.now()
+      setFolderState((state) => repairVirtualFiles(state, 'round', now))
+      setHerdingCatsDialog('score')
+      return
+    }
     if (isPhone) {
       setPhoneHome(true)
       setPhonePage('today')
@@ -508,14 +588,44 @@ function DesktopSession({ crash }: { crash: () => void }) {
     else open(id)
   }
 
-  function openFile(id: SessionFile['id'], returnTo?: number) {
+  function dismissHerdingCatsDialog() {
+    setHerdingCatsDialog(null)
+    requestAnimationFrame(() => {
+      const shortcut = desktop.current?.querySelector<HTMLButtonElement>(`[data-app="${herdingCats.id}"]`)
+      const focusTarget = shortcut ?? startButton.current
+      focusTarget?.focus({ preventScroll: true })
+    })
+  }
+
+  function openFile(id: SessionFile['id'], returnTo?: number, openedFrom?: FolderId) {
+    const file = sessionFiles.find((item) => item.id === id)
+    if (!file) return
+    const access = { alreadyOpen: openedFrom === file.parent }
+    if (!fileSystem.canSeeContents(file.parent, access)) return
     if (id === 'credits') open('notepad')
     else if (id === 'forkbomb') setForkBombOpen(true)
     else if (id === 'about' || id === 'linkedin') launchShortcut(id)
     else if (!isPhone) {
-      const picture = sessionFiles.find((file) => file.id === id)
-      if (!picture?.imageSrc) return
-      const photos = fileSystem.children(picture.parent).flatMap((file) => file.imageSrc
+      if (id === herdingCats.id) {
+        const portal = windows.find((entry) => entry.id === herdingCats.id)
+        if (portal) focusWindow(portal.instance)
+        else setHerdingCatsDialog('intro')
+        return
+      }
+      if (file.textContent !== undefined) {
+        showWindow({
+          id: 'notepad',
+          instance: nextWindowInstance++,
+          minimized: false,
+          caption: `${file.name} - Notepad`,
+          icon: '/icons/system-files/notepad.png',
+          document: file.textContent,
+        })
+        return
+      }
+      const picture = file
+      if (!picture.imageSrc) return
+      const photos = fileSystem.children(picture.parent, access).flatMap((file) => file.imageSrc
         ? [{ id: file.id, name: file.name, src: file.imageSrc }] : [])
       const initialIndex = photos.findIndex((file) => file.id === id)
       if (initialIndex < 0) return
@@ -533,7 +643,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
     open('computer', 'computer', undefined, undefined, true)
   }
 
-  const fileSystem = createVirtualFileSystem(folderState)
+  const fileSystem = createVirtualFileSystem(folderState, revealedFolders)
 
   function openVirtualEntry(entry: VirtualEntry) {
     if (entry.file) openFile(entry.file)
@@ -544,7 +654,9 @@ function DesktopSession({ crash }: { crash: () => void }) {
     return [
       ...apps.filter(({ id }) => id !== 'notepad' && id !== 'about' && !isDesktopOnlyApp(id))
         .map(({ id, label, icon }) => ({ name: id === 'complaints' ? 'Complaints.exe' : label, kind: id === 'complaints' ? 'program' as const : 'file' as const, icon, open: () => open(id) })),
-      ...fileSystem.entries.filter(({ id, imageSrc }) => !imageSrc && !['birby', 'chelseaxp-system', 'recycle', 'published-complaints'].includes(id)).map((entry) => ({
+      ...fileSystem.entries.filter(({ id, parent, imageSrc, openable }) =>
+        (!parent || fileSystem.canSeeContents(parent)) && !imageSrc && openable !== false &&
+        !['birby', 'recycle', 'published-complaints', herdingCats.id].includes(id)).map((entry) => ({
         name: entry.name, path: entry.path, location: entry.folder, parent: fileSystem.listedParent(entry),
         kind: entry.folder ? 'folder' as const : entry.type === 'Application' ? 'program' as const : 'file' as const,
         icon: entry.icon, open: () => openVirtualEntry(entry),
@@ -568,6 +680,9 @@ function DesktopSession({ crash }: { crash: () => void }) {
     ...entry, icon: entry.icon.startsWith('/') ? entry.icon : '/icons/' + entry.icon + '.png',
     open: () => openVirtualEntry(entry),
   }))
+  const shreddableFolders = shreddableFolderIds(sessionFolders)
+  const systemItemsRemain = sessionFiles.some(({ parent }) => parent === 'chelseaxp-system') ||
+    sessionFolders.some(({ parent }) => parent === 'chelseaxp-system')
 
   return (
     <div className={`shell${phoneApp !== undefined ? ' shell--app-open' : ''}`} onPointerDown={(event) => {
@@ -580,6 +695,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
       {runOpen && <RunDialog targets={runTargets().filter(({ kind }) => !isPhone || kind === 'program')}
         recent={recentRunEntries} recentDocuments={recentRunDocuments}
         onCreateFolder={isPhone ? undefined : (parent) => addFolder(parent).id}
+        folderContentsHidden={(id) => !fileSystem.canSeeContents(id)}
         onClose={() => {
           setRunOpen(false)
           requestAnimationFrame(() => (isPhone ? phoneStartButton : startButton).current?.focus())
@@ -595,10 +711,19 @@ function DesktopSession({ crash }: { crash: () => void }) {
           target.open()
         }} />}
       {forkBombOpen && <ForkBomb onContinue={() => setForkBombOpen(false)} />}
+      {crash && <BlueScreen message="An error has occurred. ChelseaXP could not continue."
+        {...systemFolderCrashes[crash.cause]} onContinue={finishRepair} />}
+      {!isPhone && herdingCatsDialog === 'intro' && <HerdingCatsIntro onClose={dismissHerdingCatsDialog} onStart={() => {
+        setHerdingCatsDialog(null)
+        setHerdingCatsScore(0)
+        open(herdingCats.id)
+      }} />}
+      {!isPhone && herdingCatsDialog === 'score' && <HerdingCatsScore score={herdingCatsScore} onClose={dismissHerdingCatsDialog} />}
       {brokenShortcut && <BlueScreen
         message="An error has occurred. The shortcut could not be opened."
         explanation={`“${brokenShortcut}” points to an item that is no longer available.`}
         code="0016 : SHORTCUT_TARGET_MISSING" onContinue={() => setBrokenShortcut(null)} />}
+      {moveDeniedName && <ExplorerItemDialog name={moveDeniedName} operation="move" onCancel={() => setMoveDeniedName(null)} />}
       {recycleTarget && <ExplorerItemDialog name={recycleTarget.name} isFolder={!('shortcut' in recycleTarget) && !('type' in recycleTarget)}
         onCancel={() => setPendingRecycle(null)}
         onConfirm={(event) => {
@@ -648,7 +773,9 @@ function DesktopSession({ crash }: { crash: () => void }) {
             </button>
           ))}
           {(!isPhone ? desktopItems : []).map((item) => (
-            <button key={item.id} data-app={item.id} {...shortcutActivation(item.id, item.open)}
+            <button key={item.id} data-app={item.id} data-desktop-file={item.movable && !item.folder ? item.id : undefined}
+              data-cat-folder={item.folder && shreddableFolders.has(item.folder) ? item.folder : undefined}
+              {...shortcutActivation(item.id, item.open)}
               {...drag(item.id)}
               {...(item.folder ? dropItem(item.folder, move) : {})}
               onKeyDown={(event) => {
@@ -672,19 +799,26 @@ function DesktopSession({ crash }: { crash: () => void }) {
           .sort((first, second) => first.entry.instance - second.entry.instance).map(({ entry, depth }) => {
           const app = apps.find(({ id }) => id === entry.id)!
           const { instance } = entry
+          const isPortal = app.id === herdingCats.id
+          const isExplorer = app.id === 'computer' || app.id === 'documents'
           const hidden = entry.minimized || (isPhone && phoneApp !== instance)
           const foreground = !hidden && active === instance
           const selectionOwner = `${instance}:${entry.navigation ?? 0}`
 
           return (
             <DesktopWindow key={instance} instance={instance} id={app.id} title={entry.caption ?? app.label} icon={entry.icon ?? app.icon}
-              desktop={desktop} depth={depth} active={foreground} hidden={hidden}
-              onActivate={() => activate(instance)} onMinimize={() => minimize(instance)} onClose={() => close(instance)}>
-              <AppContent entry={entry} explorerAvailable={!isPhone} fileSystem={fileSystem} selection={explorerSelection?.owner === selectionOwner ? explorerSelection.id : null}
+              desktop={desktop} bodyRef={isPortal ? catPortal : undefined} depth={isPortal ? portalDepth : depth} active={foreground} hidden={hidden}
+              movementRef={isPortal ? catPortalMovement : isExplorer ? (movement) => {
+                if (movement) explorerMovements.current.set(instance, movement)
+                else explorerMovements.current.delete(instance)
+              } : undefined}
+              onActivate={() => activate(instance)} onMinimize={isPortal ? undefined : () => minimize(instance)}
+              canMaximize={!isPortal} onClose={() => close(instance)}>
+              <AppContent entry={entry} explorerAvailable={!isPhone} fileSystem={fileSystem} setContentsVisible={setContentsVisible} selection={explorerSelection?.owner === selectionOwner ? explorerSelection.id : null}
                 setSelection={(id) => setExplorerSelection((current) => {
                   if (id !== null) return { owner: selectionOwner, id }
                   return current?.owner === selectionOwner ? null : current
-                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={(id) => openFile(id, instance)} move={move}
+                })} favorites={favorites} drag={drag} desktopItems={desktopItems} sessionFolders={sessionFolders} sessionFiles={sessionFiles} openFile={(id, openedFrom) => openFile(id, instance, openedFrom)} move={move}
                 setCaption={setCaption}
                 addFolder={addFolder} renameFolder={renameFolder} deleteFolder={deleteFolder} recycleBin={recycleBin} open={open} close={() => close(instance)} active={foreground} />
             </DesktopWindow>
@@ -702,6 +836,11 @@ function DesktopSession({ crash }: { crash: () => void }) {
           <LinkedInShortcut />
         </footer>
       </main>
+
+      {portalWindow && <HerdingCatsRound key={portalWindow.instance} desktop={desktop} portal={catPortal} portalMovement={catPortalMovement}
+        explorerMovements={explorerMovements}
+        systemRoute={systemItemsRemain ? revealedFolders : undefined}
+        onShred={shredItems} onCloseWindow={close} onReturn={() => setHerdingCatsScore((score) => score + 1)} />}
 
       {startOpen && (
         <>
@@ -758,7 +897,8 @@ function DesktopSession({ crash }: { crash: () => void }) {
               <div className="start-column start-system-column">
                 <div className="start-folder-links">
                   {(['documents', 'pictures', 'music', 'computer'] as const).filter((id) => id === 'computer' || sessionFolders.some((folder) => folder.id === id)).map((id) => (
-                    <button key={id} onClick={() => open(id === 'computer' ? 'computer' : 'documents', id)}>
+                    <button key={id} data-cat-nav={id === 'computer' ? 'my-computer' : undefined}
+                      onClick={() => open(id === 'computer' ? 'computer' : 'documents', id)}>
                       <img className="start-app-icon" src={'/icons/' + locations[id].icon + '.png'} alt="" />
                       {locations[id].name}
                     </button>
@@ -784,7 +924,7 @@ function DesktopSession({ crash }: { crash: () => void }) {
         </>
       )}
       <footer className="taskbar">
-        <button className="start-button" aria-expanded={startOpen} aria-controls={startOpen ? 'start-menu' : undefined}
+        <button className="start-button" data-cat-nav="start" aria-expanded={startOpen} aria-controls={startOpen ? 'start-menu' : undefined}
           ref={startButton}
           onPointerDown={(event) => {
             if (event.pointerType === 'mouse' && event.button === 0) {
@@ -805,7 +945,11 @@ function DesktopSession({ crash }: { crash: () => void }) {
           return (
             <button key={instance} id={`task-${instance}`} className="task-button"
               aria-pressed={active === instance} aria-controls={`window-${instance}`}
-              onClick={() => active === instance ? minimize(instance) : restore(entry)}>
+              onClick={() => {
+                if (entry.id === herdingCats.id) focusWindow(instance)
+                else if (active === instance) minimize(instance)
+                else restore(entry)
+              }}>
               <img className="window-icon" src={entry.icon ?? app.icon} alt="" /><span>{entry.caption ?? app.label}</span>
             </button>
           )

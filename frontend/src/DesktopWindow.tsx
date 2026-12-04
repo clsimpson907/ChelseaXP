@@ -1,52 +1,68 @@
 import WindowTitleBar from './WindowTitleBar'
 import WindowControls from './WindowControls'
-import { useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react'
+import { clamp, measureWindow, moveWindow, useWindowDrag, type WindowBounds } from './useWindowDrag'
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 
-type WindowBounds = { x: number; y: number; width: number; height: number }
 const standardMinWidth = 360
 const explorerMinWidth = 136
+const minimumHeight = 220
 const resizeEdges = ['n', 'e', 's', 'w', 'nw', 'ne', 'sw'] as const
-type ResizeEdge = (typeof resizeEdges)[number] | 'se'
-type Interaction = { kind: 'move' | ResizeEdge; pointer: number; x: number; y: number; bounds: WindowBounds }
+export type ResizeEdge = (typeof resizeEdges)[number] | 'se'
+export type WindowMovement = {
+  minimumSize: { width: number; height: number }
+  canMove: () => boolean
+  moveBy: (dx: number, dy: number) => void
+  resizeBy: (edge: ResizeEdge, dx: number, dy: number) => void
+}
 type Props = {
   id: string
   instance: number
   title: string
   icon: string
   desktop: RefObject<HTMLElement | null>
+  bodyRef?: RefObject<HTMLDivElement | null>
+  movementRef?: Ref<WindowMovement>
   depth: number
   active: boolean
   hidden: boolean
   children: ReactNode
   onActivate: () => void
-  onMinimize: () => void
+  onMinimize?: () => void
+  canMaximize?: boolean
   onClose: () => void
 }
 
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.max(minimum, Math.min(value, maximum))
-}
-
 export default function DesktopWindow({
-  id, instance, title, icon, desktop, depth, active, hidden, children, onActivate, onMinimize, onClose,
+  id, instance, title, icon, desktop, bodyRef, movementRef, depth, active, hidden, children, onActivate, onMinimize, canMaximize = true, onClose,
 }: Props) {
   const isExplorerWindow = id === 'computer' || id === 'documents' || id === 'control'
+  const minimumWidth = id === 'computer' || id === 'documents' ? explorerMinWidth : standardMinWidth
   const panel = useRef<HTMLElement>(null)
-  const interaction = useRef<Interaction | null>(null)
+  const movePending = useRef(false)
   const [bounds, setBounds] = useState<WindowBounds | null>(null)
   const [maximized, setMaximized] = useState(false)
 
+  // Declared before useWindowDrag, which receives them. None of them use the hook's return values.
+  function canMoveWindow() {
+    return !hidden && !maximized && !panel.current?.querySelector('.xp-progress')
+  }
+
   function measure(): WindowBounds | undefined {
-    const workspace = desktop.current?.getBoundingClientRect()
-    const current = panel.current?.getBoundingClientRect()
-    if (!workspace || !current) return
-    return { x: current.left - workspace.left, y: current.top - workspace.top, width: current.width, height: current.height }
+    return measureWindow(panel.current, desktop.current)
+  }
+
+  function move(start: WindowBounds, dx: number, dy: number) {
+    const workspace = desktop.current
+    if (!workspace) return false
+    const position = moveWindow(start, dx, dy, workspace)
+    setBounds({ ...start, ...position })
+    return true
   }
 
   function resize(start: WindowBounds, dx: number, dy: number, edge: ResizeEdge) {
     const workspace = desktop.current
-    if (!workspace) return
+    if (!workspace) return false
 
     const fromLeft = edge.includes('w')
     const fromTop = edge.includes('n')
@@ -54,12 +70,11 @@ export default function DesktopWindow({
     const bottom = start.y + start.height
     const maxWidth = fromLeft ? right : workspace.clientWidth - start.x
     const maxHeight = fromTop ? bottom : workspace.clientHeight - start.y
-    const minWidth = id === 'computer' || id === 'documents' ? explorerMinWidth : standardMinWidth
     const width = fromLeft || edge.includes('e')
-      ? clamp(start.width + (fromLeft ? -dx : dx), Math.min(minWidth, maxWidth), maxWidth)
+      ? clamp(start.width + (fromLeft ? -dx : dx), Math.min(minimumWidth, maxWidth), maxWidth)
       : start.width
     const height = fromTop || edge.includes('s')
-      ? clamp(start.height + (fromTop ? -dy : dy), Math.min(220, maxHeight), maxHeight)
+      ? clamp(start.height + (fromTop ? -dy : dy), Math.min(minimumHeight, maxHeight), maxHeight)
       : start.height
 
     setBounds({
@@ -68,39 +83,36 @@ export default function DesktopWindow({
       width,
       height,
     })
+    return true
   }
 
-  function begin(event: PointerEvent<HTMLElement>, kind: Interaction['kind']) {
-    if (event.button !== 0 || (kind === 'move' && (event.target as HTMLElement).closest('button'))) return
-    if (maximized || interaction.current || panel.current?.querySelector('.xp-progress')) return
-    const start = measure()
-    if (!start) return
+  const { begin, update, end, isDragging } = useWindowDrag<'move' | ResizeEdge>({
+    measure,
+    canStart: canMoveWindow,
+    onDrag: (action, start, dx, dy) => {
+      if (action === 'move') move(start, dx, dy)
+      else resize(start, dx, dy, action)
+    },
+  })
 
-    interaction.current = { kind, pointer: event.pointerId, x: event.clientX, y: event.clientY, bounds: start }
-    event.currentTarget.setPointerCapture(event.pointerId)
+  useLayoutEffect(() => { movePending.current = false }, [bounds])
+
+  function canMove() {
+    return canMoveWindow() && !isDragging() && !movePending.current
   }
 
-  function update(event: PointerEvent<HTMLElement>) {
-    const start = interaction.current
-    const workspace = desktop.current
-    if (!start || start.pointer !== event.pointerId || !workspace) return
-
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
-    if (start.kind !== 'move') {
-      resize(start.bounds, dx, dy, start.kind)
-    } else {
-      setBounds({
-        ...start.bounds,
-        x: clamp(start.bounds.x + dx, 0, workspace.clientWidth - start.bounds.width),
-        y: clamp(start.bounds.y + dy, 0, workspace.clientHeight - start.bounds.height),
-      })
-    }
-  }
-
-  function end(event: PointerEvent<HTMLElement>) {
-    if (interaction.current?.pointer === event.pointerId) interaction.current = null
-  }
+  useImperativeHandle(movementRef, () => ({
+    minimumSize: { width: minimumWidth, height: minimumHeight },
+    canMove,
+    moveBy(dx, dy) {
+      const start = measure()
+      if (start && canMove()) movePending.current = move(start, dx, dy)
+    },
+    resizeBy(edge, dx, dy) {
+      const start = measure()
+      if (start && canMove()) movePending.current = resize(start, dx, dy, edge)
+    },
+  }))
 
   function resizeWithKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
     const step = event.shiftKey ? 40 : 12
@@ -120,6 +132,7 @@ export default function DesktopWindow({
       id={`window-${instance}`}
       className={`window-frame app-window${active ? '' : ' app-window--inactive'}${maximized ? ' app-window--maximized' : ''}${id === 'about' && !bounds && !maximized ? ' app-window--fit-profile' : ''}`}
       data-window={id}
+      data-window-instance={instance}
       aria-labelledby={`window-title-${instance}`}
       ref={panel}
       tabIndex={-1}
@@ -141,9 +154,9 @@ export default function DesktopWindow({
       <WindowTitleBar title={title} titleId={`window-title-${instance}`} icon={icon}
         onPointerDown={(event) => begin(event, 'move')} onPointerMove={update} onLostPointerCapture={end}>
         <WindowControls title={title} maximized={maximized} onMinimize={onMinimize}
-          onToggleMaximize={() => setMaximized(!maximized)} onClose={onClose} />
+          onToggleMaximize={canMaximize ? () => setMaximized(!maximized) : undefined} onClose={onClose} />
       </WindowTitleBar>
-      <div className={`window-body${id === 'about' ? ' window-body--profile' : isExplorerWindow ? ' window-body--explorer' : id === 'help' ? ' window-body--help' : ''}`}>
+      <div ref={bodyRef} className={`window-body${id === 'about' ? ' window-body--profile' : isExplorerWindow ? ' window-body--explorer' : id === 'help' ? ' window-body--help' : ''}`}>
         {children}
       </div>
       {resizeEdges.map((edge) => (

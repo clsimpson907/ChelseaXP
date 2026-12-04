@@ -10,6 +10,7 @@ export type BrowseEntry = {
   name: string
   icon: string
   kind: 'folder' | 'file' | 'program'
+  hiddenContents?: boolean
 }
 
 const views = ['List', 'Icons', 'Details'] as const
@@ -107,7 +108,8 @@ export default function BrowseDialog({ entries, initialFolder, places, filters, 
           })}
         </nav>
         <div className="browse-files" aria-label="Files and folders" data-view={view}>
-          {view === 'Details' && <div className="browse-columns"><span>Name</span><span>Type</span></div>}
+          {current?.hiddenContents && <p className="explorer-empty">These files are hidden.</p>}
+          {!current?.hiddenContents && view === 'Details' && <div className="browse-columns"><span>Name</span><span>Type</span></div>}
           <ul>
             {items.map((entry) => (
               <li key={entry.id}>

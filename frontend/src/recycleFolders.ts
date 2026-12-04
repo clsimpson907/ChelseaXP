@@ -1,13 +1,16 @@
-import { fixedLocations, type FolderId, type LocationId, type SessionFolder } from './explorerLocations'
+import { fixedLocations, locations, premadeModifiedAt, type FolderId, type LocationId, type SessionFolder } from './explorerLocations.ts'
+import { hasSystem32InSystemFolder, isCriticalSystemFolder, system32FolderId } from './systemFiles.ts'
 
 export type SessionFile = {
-  id: 'credits' | 'about' | 'linkedin' | 'forkbomb' | `picture-${string}`
+  id: 'credits' | 'about' | 'linkedin' | 'forkbomb' | 'herding-cats' | `picture-${string}` | `system-${string}`
   name: string
   parent: FolderId
   icon: string
   type: string
   modifiedAt: number
   imageSrc?: string
+  textContent?: string
+  openable?: boolean
 }
 export type DeletedFolder = { root: SessionFolder | SessionFile | FavoriteShortcut; isFile: boolean; descendants: SessionFolder[]; files: SessionFile[]; ancestors: SessionFolder[] }
 export const deleteConfirmationIcon = '/icons/delete-confirmation.png'
@@ -28,7 +31,28 @@ export type ExplorerFavorites = {
   clipboardReady: boolean
   paste: (now: number) => void
 }
-export type FolderState = { favorites: FavoriteTarget[]; folders: SessionFolder[]; files: SessionFile[]; trash: DeletedFolder[]; locationDates: Partial<Record<LocationId, number>> }
+export type SessionItem = SessionFolder | SessionFile
+type RemovedItems = ReadonlyMap<string, SessionItem>
+export type RecoveryLog = { originals: RemovedItems; shredded: RemovedItems }
+export type FolderState = {
+  favorites: FavoriteTarget[]
+  folders: SessionFolder[]
+  files: SessionFile[]
+  trash: DeletedFolder[]
+  locationDates: Partial<Record<LocationId, number>>
+  recovery: RecoveryLog
+}
+
+export function createRecoveryLog(items: SessionItem[]): RecoveryLog {
+  return { originals: new Map(items.map((item) => [item.id, item])), shredded: new Map() }
+}
+
+export function registerPremadeFiles(log: RecoveryLog, files: SessionFile[], inShreddedFolder = false): RecoveryLog {
+  const originals = new Map(log.originals)
+  for (const file of files) originals.set(file.id, file)
+  const shredded = inShreddedFolder ? new Map([...log.shredded, ...files.map((file) => [file.id, file] as const)]) : log.shredded
+  return { originals, shredded }
+}
 
 export function getFavoriteTarget(state: FolderState, id: string): FavoriteTarget | undefined {
   const file = state.files.find((item) => item.id === id)
@@ -63,6 +87,64 @@ export function touchFolderPath(state: FolderState, id: FolderId, modifiedAt: nu
   }
 }
 
+export function shreddableFolderIds(folders: SessionFolder[]) {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]))
+  const eligible = new Set(byId.keys())
+  // Keep system32 and its ancestors out of ordinary folder targeting.
+  for (let folder = byId.get(system32FolderId); folder; folder = byId.get(folder.parent)) {
+    eligible.delete(folder.id)
+  }
+  return eligible
+}
+
+function descendantFolders(folders: SessionFolder[], roots: FolderId[]) {
+  const visited = new Set(roots)
+  const descendants: SessionFolder[] = []
+  const queue = [...roots]
+  for (const parent of queue) {
+    for (const child of folders) {
+      if (child.parent !== parent || visited.has(child.id)) continue
+      visited.add(child.id)
+      descendants.push(child)
+      queue.push(child.id)
+    }
+  }
+  return descendants
+}
+
+export function shredVirtualItems(state: FolderState, ids: string[], now: number): FolderState {
+  const targets = new Set(ids)
+  const eligible = shreddableFolderIds(state.folders)
+  if (targets.has(system32FolderId) && hasSystem32InSystemFolder(state.folders)) eligible.add(system32FolderId)
+  const roots = state.folders.filter(({ id }) => targets.has(id) && eligible.has(id))
+  const descendants = descendantFolders(state.folders, roots.map(({ id }) => id))
+  const removedFolders = new Set([...roots, ...descendants].map(({ id }) => id))
+  const destroyed = new Set<string>(removedFolders)
+  const changed = new Set<FolderId>()
+  const shredded = new Map(state.recovery.shredded)
+  for (const folder of [...roots, ...descendants]) {
+    shredded.set(folder.id, folder)
+    if (!removedFolders.has(folder.parent)) changed.add(folder.parent)
+  }
+  const files = state.files.filter((file) => {
+    const { id, parent } = file
+    if (!targets.has(id) && !removedFolders.has(parent)) return true
+    destroyed.add(id)
+    if (!removedFolders.has(parent)) changed.add(parent)
+    shredded.set(id, file)
+    return false
+  })
+  if (!destroyed.size) return state
+
+  const favorites = state.favorites.map((favorite) =>
+    destroyed.has(favorite.id) ? getFavoriteTarget(state, favorite.id) ?? favorite : favorite,
+  )
+  if (favorites.some(({ id }) => destroyed.has(id))) changed.add('favorites')
+  const folders = state.folders.filter(({ id }) => !removedFolders.has(id))
+  const updated: FolderState = { ...state, folders, files, favorites, recovery: { ...state.recovery, shredded } }
+  return [...changed].reduce((current, parent) => touchFolderPath(current, parent, now), updated)
+}
+
 export function recycleFolder(state: FolderState, id: string, now: number): FolderState {
   const byId = new Map(state.folders.map((folder) => [folder.id, folder]))
   const file = state.files.find((item) => item.id === id)
@@ -79,7 +161,11 @@ export function recycleFolder(state: FolderState, id: string, now: number): Fold
       trash: [...state.trash.filter((item) => item.root.id !== id), { root, isFile: false, descendants: [], files: [], ancestors: [] }],
     }, 'favorites', now)
   }
-  const root = file ?? byId.get(id as FolderId)
+  // The fixed system folder remains the recovery location for its deleted contents.
+  const systemRoot = id === 'chelseaxp-system' ? {
+    id, ...locations[id], modifiedAt: state.locationDates[id] ?? premadeModifiedAt,
+  } as const : undefined
+  const root = file ?? byId.get(id as FolderId) ?? systemRoot
   if (!root) return state
 
   const ancestors: SessionFolder[] = []
@@ -87,27 +173,24 @@ export function recycleFolder(state: FolderState, id: string, now: number): Fold
     ancestors.unshift(parent)
   }
 
-  const removed = new Set<string>([id])
-  const descendants: SessionFolder[] = []
-  const queue = [root]
-  for (const folder of queue) {
-    for (const child of state.folders.filter((item) => item.parent === folder.id)) {
-      removed.add(child.id)
-      descendants.push(child)
-      queue.push(child)
-    }
-  }
+  const descendants = 'type' in root ? [] : descendantFolders(state.folders, [root.id])
+  const removed = new Set<string>([id, ...descendants.map((folder) => folder.id)])
 
   const files = state.files.filter((file) => file.id !== id && !removed.has(file.parent))
   const favorites = state.favorites.map((favorite) => getFavoriteTarget(state, favorite.id) ?? favorite)
   const brokeFavorite = favorites.some(({ id: targetId }) => removed.has(targetId) ||
     state.files.some((file) => file.id === targetId && removed.has(file.parent)))
+  const removedFiles = state.files.filter((item) => removed.has(item.parent))
+  const shredded = new Map(state.recovery.shredded)
+  for (const removedId of removed) shredded.delete(removedId)
+  for (const { id: fileId } of removedFiles) shredded.delete(fileId)
   const recycled = touchFolderPath({
     ...state,
     folders: state.folders.filter((folder) => !removed.has(folder.id)),
     files,
     favorites,
-    trash: [...state.trash, { root, isFile: Boolean(file), descendants, ancestors, files: state.files.filter((file) => removed.has(file.parent)) }],
+    recovery: { ...state.recovery, shredded },
+    trash: [...state.trash, { root, isFile: Boolean(file), descendants, ancestors, files: removedFiles }],
   }, root.parent, now)
   return brokeFavorite ? touchFolderPath(recycled, 'favorites', now) : recycled
 }
@@ -162,9 +245,10 @@ export function favoriteTargetId(state: FolderState, id: string) {
 }
 
 export function getDragActions(state: FolderState, id: string) {
-  const movable = state.folders.some((item) => item.id === id) || state.files.some((item) => item.id === id)
-  const recyclable = movable || state.favorites.some((item) => favoriteShortcutId(item.id) === id)
-  return { movable, recyclable, favoritable: Boolean(getFavoriteTarget(state, favoriteTargetId(state, id))) }
+  const moveDenied = isCriticalSystemFolder(id)
+  const movable = !moveDenied && (state.folders.some((item) => item.id === id) || state.files.some((item) => item.id === id))
+  const recyclable = movable || moveDenied || state.favorites.some((item) => favoriteShortcutId(item.id) === id)
+  return { movable, moveDenied, recyclable, favoritable: Boolean(getFavoriteTarget(state, favoriteTargetId(state, id))) }
 }
 
 export function isItemMoveDestination(id: FolderId) {
@@ -172,6 +256,7 @@ export function isItemMoveDestination(id: FolderId) {
 }
 
 export function moveItem(state: FolderState, id: string, destination: FolderId, now: number): FolderState {
+  if (isCriticalSystemFolder(id)) return state
   const item = [...state.folders, ...state.files].find((entry) => entry.id === id)
   if (!item || item.parent === destination ||
       !isItemMoveDestination(destination)) return state

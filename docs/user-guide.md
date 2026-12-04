@@ -9,12 +9,12 @@ I built ChelseaXP to feel like a computer from 2006. Start with **About Me**, lo
 **About Me** opens when you arrive. Use **Start** in the lower-left corner to open My Documents, My Computer, Control Panel, Help and Support, Search, or Run.
 
 - Click a desktop shortcut once to highlight it. Double-click it, or press **Enter** while it has focus, to open it.
-- Drag a window by its title bar to move it. Drag an edge or corner to resize it. The title-bar buttons minimize, maximize or restore, and close the window.
-- Click a taskbar button to bring its window forward. Click the active window’s button to minimize it. Each open desktop window has its own button.
+- Drag a window or dialog by its title bar to move it. Drag a desktop window’s edge or corner to resize it. The title-bar buttons minimize, maximize or restore, and close desktop windows.
+- Click a taskbar button to bring its window forward. For windows that support minimizing, click the active window’s button to minimize it. Each open desktop window has its own button.
 - Explorer’s title and icon follow the folder you open. Its taskbar button follows along too.
 - When a toolbar runs out of room, its commands move into the **»** menu. Widen the window to bring them back. Explorer’s task sidebar may also hide in a narrow window.
 
-The desktop starts with About Me, LinkedIn, and Recycle Bin. Folders and movable items that you put in Explorer’s Desktop folder appear there during your visit.
+The desktop starts with About Me, LinkedIn, Herding Cats, and Recycle Bin. Folders and movable items that you put in Explorer’s Desktop folder appear there during your visit.
 
 ## Using a phone
 
@@ -42,7 +42,9 @@ Open **Start → My Documents** for Downloads, project notes, and Credits.txt. O
 - Use **View** to choose Thumbnails, Tiles, Icons, List, or Details. The dot marks the current layout.
 - **Other Places** links to nearby locations. **Details** describes the folder or selected item.
 
-**Local Disk (C:)** initially hides its contents. Select **Show the contents of this drive** to reveal them. The floppy and CD drives ask you to insert a disk. Credits.txt opens in its own Notepad window.
+**Local Disk (C:)** initially hides its contents. Select **Show the contents of this drive**, then open **ChelseaXP** and select **Show the contents of this folder**. Either location can be hidden again from **System Tasks**. Hiding the drive leaves any already-open **ChelseaXP** window as it is. The subfolders inside **ChelseaXP**, including **system32**, keep their contents hidden. Some files directly inside **ChelseaXP**, such as **win.ini**, open in Notepad. Credits.txt also opens in its own Notepad window. The floppy and CD drives ask you to insert a disk.
+
+Explorer shows an access denied popup if you try to move **ChelseaXP** or **system32**. Deleting either folder brings up a simulated blue screen. Press any key or click to repair the desktop. Built-in files and folders return to their original names, locations, and contents. Items you created stay where you put them, including inside a built-in folder that moves back. The repair brings back items the cats shredded. Any item you created and chose to delete stays deleted. If an item you created shares a name with a built-in item in the same folder, it gets the first available number, such as **Notes(1)** or **Notes(1).txt**. If Herding Cats was running, you see your final score after the repair.
 
 ## Searching with Birby
 
@@ -111,12 +113,31 @@ Restore or empty actions on published complaints briefly hide them from your vie
 On desktop, open **My Documents → Downloads → forkbomb.exe**. It starts with one meme window. Each surviving window creates another after a fresh delay between **0.85 and 1.15 seconds**.
 
 - Use a window’s red **X** to close it and stop its spawn timer. Copies it already made keep going.
+- Drag a pop-up by its title bar to move it.
 - **Minimize** puts the window in the restore strip. It continues making copies while minimized.
 - **Maximize** fills the ChelseaXP screen. New windows can appear above it. **Restore** returns it to its earlier size.
 - Close every window to return to Explorer. If the pile reaches its limit, the ChelseaXP blue screen appears.
 - Press a key, click, or tap the blue screen to continue. Escape during the game closes the simulation.
 
 The pop-ups live inside the page. Their count is capped. The operating system has suffered enough.
+
+## Opening the Herding Cats portal
+
+On desktop, double-click **Herding Cats** and select **Start Game**. Cats spill out of the black portal window and run across the desktop. Drag a cat back into the portal for one point. With a cat focused, press **Enter** or **Space** to return it. Close the portal with the red **X** to see your final score. Choose **Cancel** in the intro to return to the desktop.
+
+The portal stays above other desktop windows. Click **Herding Cats** in the taskbar to focus it. Its title bar has a **Close** button, and you can drag the title bar or resize from an edge.
+
+If the portal covers an icon, a cat can push an edge inward to shrink it. If the icon is still covered at minimum size, the cat can shove the portal aside by its title bar. Pick up the cat to interrupt it. Your drag takes priority if you’re moving or resizing the portal.
+
+A dust cloud means a cat is shredding an item on the desktop or in Explorer. When a cat needs a target, it looks for a reachable file another cat hasn’t claimed. If those files are all claimed, it can go after an eligible folder and everything inside it. Pick up the cat, close the folder, or cover the icon to interrupt it. A window can buy you time by blocking an icon, but a cat can clear targets in that window and then go to its close button. Closing the portal restores shredded items, including entire folders. Each item goes back where it was removed when that folder still exists. If the name is already taken, the restored item gets a **(restored)** suffix.
+
+When a cat runs out of unclaimed targets, it can head toward the system files while the others finish shredding. Cats use **Start → My Computer → Local Disk (C:) → ChelseaXP** and reveal the drive and system folder using the same buttons you use. If ChelseaXP is minimized, they use its taskbar button to bring it back. Closing Explorer or hiding either location makes them work their way back to the system files.
+
+An idle cat can pull an Explorer edge outward to reveal a clipped file or eligible folder. Picking up the cat interrupts it, and your drag takes priority while you’re resizing.
+
+An idle cat can go after **system32** once it has no other reachable, unclaimed target. If a cat finishes shredding it, ChelseaXP shows a blue screen. Continue to repair the desktop and see your final score.
+
+Cats spawn once a second. The portal can have up to ten cats out at once, including any cat you’re holding. Returning a cat when the round is full starts a fresh one-second wait.
 
 ## Using Control Panel
 
