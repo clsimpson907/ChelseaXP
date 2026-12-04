@@ -40,6 +40,9 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
     setVisibleCats(next)
   }
 
+  // Clear any highlight left from before the round; selection is disabled while it runs.
+  useEffect(() => { window.getSelection()?.removeAllRanges() }, [])
+
   useEffect(() => {
     const clock = { startedAt: performance.now(), nextSpawn: catSpawnInterval }
     spawnClock.current = clock
@@ -116,6 +119,8 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
     const area = desktop.current?.getBoundingClientRect()
     const cat = cats.current.find((item) => item.id === id)
     if (!area || !cat) return
+    // Stop the browser from starting a text selection that sweeps across the desktop while the cat is dragged.
+    event.preventDefault()
 
     grab.current = {
       id, pointer: event.pointerId,

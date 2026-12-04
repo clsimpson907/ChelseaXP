@@ -685,7 +685,8 @@ function DesktopSession() {
     sessionFolders.some(({ parent }) => parent === 'chelseaxp-system')
 
   return (
-    <div className={`shell${phoneApp !== undefined ? ' shell--app-open' : ''}`} onPointerDown={(event) => {
+    <div className={`shell${phoneApp !== undefined ? ' shell--app-open' : ''}`}
+      data-herding-cats={portalWindow ? '' : undefined} onPointerDown={(event) => {
       if (!isPhone && !(event.target as Element).closest('.shortcuts > button')) setSelectedShortcut(null)
     }} onKeyDown={(event) => {
       if (event.key === 'Escape' && startOpen) {
