@@ -142,7 +142,9 @@ a { color: #642989; }
 .window-body--profile { padding: 0; container-type: inline-size; }
 .app-window[data-window="picture-viewer"] > .window-body { padding: 0; overflow: hidden; }
 .app-window[data-window="herding-cats"] > .window-body { padding: 0; background: #000; }
-.herding-cats-layer { position: absolute; inset: 0 0 var(--taskbar-height); z-index: 4; pointer-events: none; }
+/* The layer sits beside .desktop, not inside it, so clip it here. Otherwise animated sprites that
+   overhang the left or right edge extend the page and add a scrollbar. */
+.herding-cats-layer { position: absolute; inset: 0 0 var(--taskbar-height); z-index: 4; overflow: hidden; pointer-events: none; }
 .herding-cat {
   position: absolute;
   inset: 0 auto auto 0;

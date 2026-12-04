@@ -35,6 +35,11 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
     if (control.dataset.catNav === 'start' || control.dataset.catNav?.startsWith('reveal-')) playSound('explore')
   })
 
+  function publishCats(next: Cat[]) {
+    cats.current = next
+    setVisibleCats(next)
+  }
+
   useEffect(() => {
     const clock = { startedAt: performance.now(), nextSpawn: catSpawnInterval }
     spawnClock.current = clock
@@ -98,11 +103,6 @@ export default function HerdingCatsRound({ desktop, portal, portalMovement, expl
     frame = requestAnimationFrame(animate)
     return () => cancelAnimationFrame(frame)
   }, [desktop, portal, portalMovement, explorerMovements])
-
-  function publishCats(next: Cat[]) {
-    cats.current = next
-    setVisibleCats(next)
-  }
 
   function takeCat(event: PointerEvent<HTMLButtonElement>, id: number) {
     if (event.button !== 0 || grab.current) return
