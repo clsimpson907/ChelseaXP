@@ -37,6 +37,7 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
       const top = stack[0]
       if (!top) continue
       if (control.contains(top)) return { point: { x: x - bounds.left, y: y - bounds.top } }
+      // An icon under another window still appears in the hit stack. A clipped icon doesn't.
       const frontWindow = top.closest(windowSelector)
       if (frontWindow && frontWindow !== ownWindow && stack.some((element) => control.contains(element))) {
         blocker ??= frontWindow
@@ -75,6 +76,7 @@ export function catTargets(area: HTMLElement, portal: HTMLElement | null, catLay
 
   function expansionTargets(items: CatTarget[]) {
     const exposed = new Set(items.filter(({ windowAction }) => !windowAction).map(({ id }) => id))
+    // Offer one resize per window. Pick the best target type and then the shortest pull.
     const choices = new Map<number, { amount: number; target: CatTarget }>()
     const desktop = { width: area.clientWidth, height: area.clientHeight }
 

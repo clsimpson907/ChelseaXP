@@ -3,6 +3,7 @@ import type { RevealableFolder } from './virtualFileSystem'
 export type SystemRoute = Record<RevealableFolder, boolean>
 
 export function systemNavigationControl(area: HTMLElement, revealed: SystemRoute) {
+  // Pick up from the Explorer windows already on screen, then fall back to Start.
   const windows = [...area.querySelectorAll<HTMLElement>('.app-window')]
     .sort((a, b) => Number(b.style.zIndex) - Number(a.style.zIndex))
   const explorers = windows.filter((window) => !window.hidden)

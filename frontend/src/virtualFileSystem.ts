@@ -44,6 +44,7 @@ export function createVirtualFileSystem(state: FolderState, revealed: Record<Rev
   }
 
   function canSeeContents(id: FolderId, { alreadyOpen = false } = {}) {
+    // Hiding C: blocks a new trip through it. An open folder still controls its own contents.
     return Boolean(folders[id]) && (alreadyOpen || canBrowseFolder(id)) && contentsVisibility(id) === 'visible'
   }
 

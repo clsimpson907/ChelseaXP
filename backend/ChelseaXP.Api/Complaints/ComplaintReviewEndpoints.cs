@@ -73,6 +73,7 @@ public static class ComplaintReviewEndpoints
                 var last = rows[^1];
                 context.Response.Headers["X-Next-Cursor"] = new PublishedCursor(last.PublishedAt!.Value, last.Id).Encode();
             }
+            // Public readers get only the approved text. Contact details stay in the review route.
             var copies = rows.Select(row => new ComplaintCopy(row.PublishedSubject, row.PublishedMessage));
             return Results.Ok(copies);
         }).RequireRateLimiting("complaints-published");

@@ -32,6 +32,7 @@ export function publishCopy(id: number, copy: PublicCopy) {
 }
 
 export function refreshPublishedCopies(afterPublish = false) {
+  // Share the current fetch, then refresh once more if a publication landed during it.
   if (localComplaintPreview) return Promise.resolve()
   if (loading && afterPublish) refreshRequested = true
   return loading ??= loadCopies().finally(() => { loading = undefined })
@@ -84,6 +85,7 @@ async function loadCopies() {
       if (seen.has(cursor)) throw new Error('Repeated publication cursor')
       seen.add(cursor)
     }
+    // A failed page leaves the previous complete set readable in the Recycle Bin.
     updateCopies(Object.fromEntries(copies.map((copy, index) => [index, copy])))
   } while (refreshRequested)
 }

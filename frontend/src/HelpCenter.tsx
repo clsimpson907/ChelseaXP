@@ -29,10 +29,26 @@ const catFacts = [
   'Cats that are comfortable with each other sometimes groom one another.',
 ]
 
-const topics = guide.trim().split(/^## /m).slice(1).map((section) => {
-  const [title, ...lines] = section.trim().split(/\r?\n/)
-  return { title, body: lines.join('\n').trim() }
+const groupIcons: Record<string, string> = {
+  'Desktop and phone': 'desktop',
+  'Explorer and pictures': 'new-folder',
+  'Run and Browse': 'run',
+  Games: 'application-window',
+  'Help and complaints': 'mail',
+  'About and credits': 'document',
+}
+
+// The guide's section and article headings also drive Home, the sidebar, and Search.
+const groups = guide.trim().split(/^## /m).slice(1).map((section) => {
+  const [heading, ...articles] = section.split(/^### /m)
+  const title = heading.trim()
+  const topics = articles.map((article) => {
+    const [title, ...lines] = article.trim().split(/\r?\n/)
+    return { title, body: lines.join('\n').trim() }
+  })
+  return { title, topics, icon: groupIcons[title] ?? 'document' }
 })
+const topics = groups.flatMap((group) => group.topics)
 
 function inline(text: string) {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => {
@@ -113,11 +129,12 @@ export default function HelpCenter({ openComplaints, openDepartment, initialTopi
   const navigation = history.destinations((entry) => entry.startsWith('?') ? 'Search results for ' + entry.slice(1)
       : ({ '': 'Home', index: 'Index', favorites: 'Favorites', history: 'History', support: 'Support' } as Record<string, string>)[entry] ?? entry
   )
-  const groups = ['desktop', 'new-folder', 'control-panel', 'mail']
   const topicIcons: Record<string, string> = {
     'Using the desktop': 'desktop',
     'Using a phone': 'user-accounts',
     'Finding files and folders': 'explorer-search',
+    'Looking at pictures': 'take-picture',
+    'Turning on sounds': 'volume',
     'Making a mess in Explorer': 'new-folder',
     'Using Control Panel': 'control-panel',
     'Getting help': 'help-and-support',
@@ -171,14 +188,14 @@ export default function HelpCenter({ openComplaints, openDepartment, initialTopi
       {topic ? (
         <div className="help-reading">
           <aside className="help-contents" aria-label="Guide contents">
-            <section>
-              <h2>ChelseaXP User’s Guide</h2>
-              <ul>{topics.map(({ title }) => (
+            {groups.map((group) => <section key={group.title}>
+              <h2>{group.title}</h2>
+              <ul>{group.topics.map(({ title }) => (
                 <li key={title}>
                   <button type="button" aria-current={title === topic.title ? 'page' : undefined} onClick={() => navigate(title)}>{title}</button>
                 </li>
               ))}</ul>
-            </section>
+            </section>)}
             <section className="help-see-also">
               <h2>See Also</h2>
               <ul>
@@ -253,11 +270,14 @@ export default function HelpCenter({ openComplaints, openDepartment, initialTopi
         <div className="help-home">
           <section>
             <h1 ref={heading} tabIndex={-1}>{query ? 'Search results' : 'Pick a Help topic'}</h1>
-            {page === '' ? groups.map((group, index) => (
-              <div className="help-topic-group" key={index}>
-                <img src={"/icons/" + group + ".png"} alt="" width="40" height="40" />
-                <ul>{topics.slice(index * 2, index === groups.length - 1 ? undefined : index * 2 + 2).map(({ title }) => <li key={title}>{topicButton(title)}</li>)}</ul>
-              </div>
+            {page === '' ? groups.map((group) => (
+              <section className="help-topic-group" key={group.title}>
+                <img src={'/icons/' + group.icon + '.png'} alt="" width="40" height="40" />
+                <div className="help-topic-group-body">
+                  <h2>{group.title}</h2>
+                  <ul>{group.topics.map(({ title }) => <li key={title}>{topicButton(title)}</li>)}</ul>
+                </div>
+              </section>
             )) : matches.length ? (
               <ul>{matches.map(({ title }) => <li key={title}>{topicButton(title)}</li>)}</ul>
             ) : <p>No guide topics matched your search.</p>}

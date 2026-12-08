@@ -268,6 +268,7 @@ function DesktopSession() {
   const [windows, setWindows] = useState<WindowEntry[]>(() => returningToReview
     ? [{ id: 'about', instance: 0, minimized: false }, { id: 'control', instance: 1, minimized: false, controlPage: 'complaints' }]
     : [{ id: 'about', instance: 0, minimized: false }])
+  // Explorer, the desktop, and both pickers all look at this same copy of the session's files.
   const [folderState, setFolderState] = useState<FolderState>(() => ({
     folders: initialFolders,
     files: initialFiles,
@@ -450,6 +451,7 @@ function DesktopSession() {
   }
 
   function startSystemCrash(cause: SystemFolderCrash) {
+    // Close the portal directly so the normal round cleanup waits for blue-screen repair.
     if (portalWindow) setWindows((entries) => entries.filter((entry) => entry.instance !== portalWindow.instance))
     setCrash({ cause, finishRound: Boolean(portalWindow) })
   }
@@ -625,6 +627,7 @@ function DesktopSession() {
       }
       const picture = file
       if (!picture.imageSrc) return
+      // Take the playlist from the picture's own folder, even when Birby found it somewhere else.
       const photos = fileSystem.children(picture.parent, access).flatMap((file) => file.imageSrc
         ? [{ id: file.id, name: file.name, src: file.imageSrc }] : [])
       const initialIndex = photos.findIndex((file) => file.id === id)
